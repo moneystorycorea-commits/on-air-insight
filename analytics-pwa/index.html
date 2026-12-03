@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#14110e">
+  <title>On-Air Insight · DEMO / 가상 데이터</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="demo-banner" role="status">DEMO / 가상 데이터 — 실제 방송사·청취 데이터 아님</div>
+  <header class="top">
+    <div>
+      <h1>On-Air Insight</h1>
+      <div class="tenant" id="tenantLabel" aria-live="polite"></div>
+    </div>
+    <div class="controls">
+      <label>기간 <input type="date" id="from" aria-label="시작일"> ~ <input type="date" id="to" aria-label="종료일"></label>
+      <label>역할 <select id="role" aria-label="데모 역할"><option value="customer">방송사(고객)</option><option value="admin">관리자</option></select></label>
+      <label id="tenantPick" hidden>테넌트 <select id="tenant" aria-label="테넌트 전환(관리자)"><option value="onair_a">데모 방송 A (가상)</option><option value="onair_b">데모 방송 B (가상)</option></select></label>
+    </div>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="화면">
+    <button role="tab" data-report="overview" aria-selected="true">S1 요약</button>
+    <button role="tab" data-report="programs">S2 편성 경계</button>
+    <button role="tab" data-report="qoe">S3 재생 품질</button>
+    <button role="tab" data-report="diagnostics">S4 자동 진단 <span class="badge" id="diagBadge" aria-label="검토 대기 건수"></span></button>
+    <button role="tab" data-report="compare">S5 전후 비교</button>
+    <button role="tab" data-report="quality">S6 품질·지연</button>
+    <button role="tab" data-report="paths">S7 도입 경로</button>
+    <button role="tab" data-report="governance" data-admin hidden>운영·권리</button>
+    <button role="tab" data-report="live">Live</button>
+    <button role="tab" data-report="switches">Switch</button>
+    <button role="tab" data-report="campaigns">Campaign</button>
+  </nav>
+  <main id="panel" role="tabpanel" tabindex="0" aria-busy="true"></main>
+  <footer class="foot">관측된 디지털 플레이어의 재생 진행량입니다. 고유 인원이나 전국 지표가 아니며, 사람이 실제로 들었는지(C3)는 측정하지 않습니다. 원시 데이터 내보내기는 제공하지 않습니다.</footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

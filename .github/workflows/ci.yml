@@ -1,0 +1,36 @@
+name: B2B tests (synthetic data only)
+
+# 배포 단계 없음: Cloudflare·Vercel 자동 배포를 연결하지 않는다. 비밀값을 쓰지 않는다.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Repository hygiene (no stream URLs, secrets, non-demo ids)
+        run: npm run check:hygiene
+      - name: Unit tests (SDK, collector, insight engine, rights, lifecycle, BYO)
+        run: npm test
+      - name: Rollup ledger check (4 shards)
+        run: npm run verify:rollups
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: PWA acceptance tests A1–A11 (browser)
+        run: npm run test:e2e
+      - name: Collector and report SQL on local workerd D1 (Miniflare, no Cloudflare account)
+        run: npm run verify:d1

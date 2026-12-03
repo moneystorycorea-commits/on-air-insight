@@ -1,0 +1,12 @@
+{
+  "_note": "가상 GA4 BigQuery export 형태 매핑 예시(P8 §5). 장기 사용자 ID(user_pseudo_id 등)는 매핑하지 않는다.",
+  "fields": { "ts": "event_timestamp", "event": "event_name", "channel": "event_params.channel_id", "session": "event_params.ga_session_id" },
+  "ts_unit": "us",
+  "events": {
+    "attempt": ["audio_start_request", "play_click"],
+    "start": ["audio_playing"],
+    "heartbeat": ["audio_progress"],
+    "stop": ["audio_pause", "audio_stop"],
+    "error": ["audio_error"]
+  }
+}

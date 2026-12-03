@@ -1,0 +1,11 @@
+{
+  "name": "On-Air Insight (DEMO · 가상 데이터)",
+  "short_name": "On-Air DEMO",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14110e",
+  "theme_color": "#14110e",
+  "lang": "ko",
+  "icons": []
+}
