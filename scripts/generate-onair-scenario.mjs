@@ -110,14 +110,13 @@ export function generateTenant(key) {
           const ssBase = startRate(t, p, client, date) + n.ss;
           const starts = c(`${k}|s`, attempts * Math.min(1, ssBase));
           const fs = (FS[p] || FS.web).map((x, i) => c(`${k}|fs${i}`, starts * x));
-          const reconnect = c(`${k}|ra`, starts * 0.06);
           report15.push({
             bucket, source_id: t.source, platform: p, client, channel: t.channel,
             played_ms: played, muted_ms: Math.round(played * 0.0371), idle_long_ms: Math.round(played * 0.0384 * (h < 6 ? 2.2 : 0.95)),
             buffering_ms: Math.round((played * br) / (1 - br)), starts, attempts,
             qualified5: c(`${k}|q`, starts * 0.62), stops: c(`${k}|st`, starts * 0.98),
             fs0: fs[0], fs1: fs[1], fs2: fs[2], fs3: fs[3], fs4: fs[4], fs5: fs[5], fs6: fs[6], fs7: fs[7],
-            reconnect_attempts: reconnect, reconnect_ok: c(`${k}|ro`, reconnect * (p === 'car' ? 0.82 : p === 'web' ? 0.93 : 0.9)),
+            reconnect_attempts: 0, reconnect_ok: 0, // SDK가 수집하지 않는 값은 만들지 않는다(리포트는 NOT_AVAILABLE)
             batches: Math.max(1, c(`${k}|b`, (played / 3_600_000) * 2)), revision: 1, merged_at: (day0 + 86400 + 3600) * 1000
           });
           connMs += played;
@@ -182,10 +181,10 @@ export function generateTenant(key) {
       const m = kstMidnight(date);
       const acc = report15.filter((r) => r.bucket >= m && r.bucket < m + 86400).reduce((a, r) => a + r.batches, 0);
       return [
-        { minute: m, outcome: 'accepted', n: acc }, { minute: m, outcome: 'duplicate', n: Math.round(acc * 0.004) },
-        { minute: m, outcome: 'late_accepted', n: Math.round(acc * 0.011) }, { minute: m, outcome: 'rejected:bad_row_value', n: 3 },
-        { minute: m, outcome: 'rejected:rights_denied', n: t.effects ? 1 : 0 }
-      ].filter((x) => x.n > 0);
+        { outcome: 'accepted', n: acc }, { outcome: 'duplicate', n: Math.round(acc * 0.004) },
+        { outcome: 'late_accepted', n: Math.round(acc * 0.011) }, { outcome: 'rejected:bad_row_value', n: 3 },
+        { outcome: 'rejected:rights_denied', n: t.effects ? 1 : 0 }
+      ].filter((x) => x.n > 0).map((x) => ({ minute: m, source_id: t.source, ...x }));
     }),
     merge_state: { name: 'rollup', watermark_minute: reportTo - 3600, last_run_at: (reportTo + 600) * 1000, last_window_from: reportTo - 86400, last_window_to: reportTo }
   };
@@ -261,7 +260,7 @@ export async function loadScenario(db, scenarios = generateScenario()) {
       if (!rows.length) continue;
       const cols = Object.keys(rows[0]);
       const sql = table === 'ingest_stats'
-        ? 'INSERT INTO ingest_stats (minute, outcome, n) VALUES (?1, ?2, ?3) ON CONFLICT(minute, outcome) DO UPDATE SET n = n + excluded.n'
+        ? 'INSERT INTO ingest_stats (minute, source_id, outcome, n) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(minute, source_id, outcome) DO UPDATE SET n = n + excluded.n'
         : `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(', ')})`;
       for (let i = 0; i < rows.length; i += 500) await db.batch(rows.slice(i, i + 500).map((r) => db.prepare(sql).bind(...cols.map((k) => r[k]))));
     }

@@ -62,8 +62,13 @@ CREATE TABLE IF NOT EXISTS merge_state (
   name TEXT PRIMARY KEY, watermark_minute INTEGER NOT NULL, last_run_at INTEGER NOT NULL,
   last_window_from INTEGER NOT NULL, last_window_to INTEGER NOT NULL
 );
--- 수신 품질 카운터(운영 지표, 개인 정보 없음)
+-- 수신 품질 카운터(운영 지표, 개인 정보 없음). source별로 나눠 고객 간 통계가 섞이지 않게 한다.
 CREATE TABLE IF NOT EXISTS ingest_stats (
-  minute INTEGER NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
-  PRIMARY KEY (minute, outcome)
+  minute INTEGER NOT NULL, source_id TEXT NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
+  PRIMARY KEY (minute, source_id, outcome)
+);
+-- merge 직전 shard 상태 점검 결과. 하나라도 빠지거나 실패하면 merge하지 않는다(부분 집계 공개 방지).
+CREATE TABLE IF NOT EXISTS merge_health (
+  name TEXT PRIMARY KEY, ok INTEGER NOT NULL, checked_at INTEGER NOT NULL,
+  expected INTEGER NOT NULL, healthy INTEGER NOT NULL, detail TEXT NOT NULL
 );

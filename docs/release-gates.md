@@ -18,6 +18,9 @@
 | 리포트 SQL(실제 D1) | 합성 시나리오를 workerd 로컬 D1에 싣고 Node 결과와 동일 | ✅ 로컬 | `verify-audience-d1-local.mjs` |
 | 권리 플래그(09 §5.2) | ALLOWED만, 변경 기록, 즉시 차단, scope 분리, doc_id만 | ✅ 합성 | `rights.test.mjs` |
 | 보관·파기 | 키 해시 영수증, 멱등 파기, 복원 뒤 재파기 | ✅ 로컬 / Time Travel 실제 복원 ⏳ | `lifecycle.test.mjs`, [data-lifecycle.md](data-lifecycle.md) |
-| 회귀 | 기존 `npm test`·E2E·Android | ✅ npm test / CI 확인 | PR CI |
+| 안정화(2026-12-03) | AND 스위치, 품질 격리, 조합 범위, shard 점검, 시작 성공률 경계, 전송 경합, 수신 시점 권리·경계 시간, 키 회전·shard 변경, 재연결 NOT_AVAILABLE, 계약 종료 파기·재파기 | ✅ 합성 | `stabilization.test.mjs`, `concurrency.test.mjs` |
+| 저장소 분리 | B2B만 이전, 배포 설정·비밀값 없음 | ✅ | `migration-record.md`, `check:hygiene` |
+| 실기기 측정 | Chrome·Safari·Android 합성 음원, 백그라운드·잠금·절전·단절·재접속 | ⏳ 사람 필요 | 기기 조작 필요 |
+| 부하·비용 | DAU 1만·3만·10만 상당 처리량·D1 쓰기 행·CPU·저장량·p95 | ⏳ | 로컬 workerd로 일부 가능, 원격 D1은 승인 필요 |
 | 법무 | 권리·개인정보·국외이전 서면 검토 | 🔒 | — |
 | 실데이터 | 사업주·법무·고객 승인 | 🔒 | G3 |

@@ -67,7 +67,8 @@ let lastMeta = null;
 function metaLine(metric, cm = {}) {
   const m = lastMeta || {};
   const p = m.period ? `${m.period.from}~${m.period.to} KST` : '';
-  const q = m.quality && m.quality.watermark ? `품질: ${kst(m.quality.watermark)}까지 확정` : '품질: —';
+  const mh = m.quality && m.quality.merge_health;
+  const q = mh && !mh.ok ? `품질: merge 중단(shard ${mh.shards}), 마지막 완전한 집계` : m.quality && m.quality.watermark ? `품질: ${kst(m.quality.watermark)}까지 확정` : '품질: —';
   return h('div', { class: 'meta-line' }, [metric, `정의 ${m.definitions_version || ''}`, p, `계층 ${cm.layer || '—'}`, `경로 ${cm.path || '—'}`, '관측 범위: 동의된 디지털 플레이어', q, `지연: ${cm.delay || m.delay || '—'}`].join(' · '));
 }
 function card(title, metric, cm, ...body) {
@@ -150,7 +151,7 @@ const views = {
       { label: '첫 소리 p50', fmt: (r) => sec(r.fs_p50_ms) },
       { label: '첫 소리 p95', fmt: (r) => sec(r.fs_p95_ms) },
       { label: '버퍼링 비율', fmt: (r) => pct(r.buffering_ratio, 2) },
-      { label: '재연결 성공', fmt: (r) => `${pct(r.reconnect_success)} (${num(r.reconnect_attempts)})` }
+      { label: '재연결 성공', fmt: (r) => (r.reconnect_success === 'NOT_AVAILABLE' ? `NOT_AVAILABLE (${r.reconnect_note})` : pct(r.reconnect_success)) }
     ];
     return [
       card('플랫폼별 재생 품질', '시작 성공률·첫 소리 지연·버퍼링·재연결', d.card_meta, table(cols, d.by_platform, { csvName: 'qoe_platform' })),

@@ -12,7 +12,7 @@ export async function scenarioEnv(over = {}) {
   const db = createD1(MIGRATIONS);
   await loadScenario(db, generateScenario());
   return {
-    DEMO_MODE: 'true', AUDIENCE_COLLECTION_ENABLED: 'false', AUDIENCE_DEMO_AS_OF: AS_OF,
+    DEMO_MODE: 'true', AUDIENCE_PARTNER_PORTAL_ENABLED: 'true', AUDIENCE_COLLECTION_ENABLED: 'false', AUDIENCE_DEMO_AS_OF: AS_OF,
     AUDIENCE_JWT_SECRET: SECRET, AUDIENCE_JWT_ISS: 'demo-issuer', AUDIENCE_JWT_AUD: 'audience-demo',
     AUDIENCE_SOURCES: JSON.stringify({
       demo_onair_a: { platforms: ['web', 'android', 'car'], origins: [], channels: { demo_fm: ch() } },

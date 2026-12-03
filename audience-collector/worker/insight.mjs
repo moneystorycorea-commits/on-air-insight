@@ -70,13 +70,14 @@ export function bootstrapDiff(pre, post, { iterations = 1000, seed = 1 } = {}) {
 const hashSeed = (s) => { let h = 0x811c9dc5; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h; };
 
 // ---------- 쿼리 도우미(모두 테넌트 범위로 묶음) ----------
-const SCOPE = 'source_id IN (SELECT value FROM json_each(?1)) AND channel IN (SELECT value FROM json_each(?2))';
+// 범위 = 허용된 (source, channel) 조합. ?1 = 조합 목록 JSON, ?2 = 채널 목록 JSON(인덱스용 보조 조건)
+const SCOPE = "(source_id || '|' || channel) IN (SELECT value FROM json_each(?1)) AND channel IN (SELECT value FROM json_each(?2))";
 const CHSCOPE = 'channel IN (SELECT value FROM json_each(?1))';
 async function rows15(db, scope, from, to, group, extraWhere = '', extra = []) {
   const by = group ? group.split(',').map((g) => (g.match(/\bAS (\w+)\s*$/) || [])[1] || g.trim()).join(', ') : '';
   const sql = `SELECT ${group ? `${group},` : ''} ${SUM_FIELDS.map((f) => `SUM(${f}) ${f}`).join(', ')}, MAX(revision) revision
     FROM report_15m WHERE ${SCOPE} AND bucket >= ?3 AND bucket < ?4 ${extraWhere} ${group ? `GROUP BY ${by} ORDER BY ${by}` : ''}`;
-  const { results } = await db.prepare(sql).bind(JSON.stringify(scope.sources), JSON.stringify(scope.channels), from, to, ...extra).all();
+  const { results } = await db.prepare(sql).bind(JSON.stringify(scope.pairs), JSON.stringify(scope.channels), from, to, ...extra).all();
   return results || [];
 }
 const DAYKEY = `((bucket + ${KST}) / ${DAY})`;
@@ -89,7 +90,8 @@ function qoeOf(r) {
     start_success: r4(ratio(r.starts || 0, r.attempts || 0)),
     fs_p50_ms: fsPercentile(hist, 0.5), fs_p95_ms: fsPercentile(hist, 0.95), fs_n: hist.reduce((a, b) => a + b, 0),
     buffering_ratio: r4(ratio(r.buffering_ms || 0, (r.played_ms || 0) + (r.buffering_ms || 0))),
-    reconnect_success: r4(ratio(r.reconnect_ok || 0, r.reconnect_attempts || 0)), reconnect_attempts: r.reconnect_attempts || 0
+    // 재연결은 SDK v3.1이 수집하지 않는다(행에 필드 없음). 0으로 보이면 "재연결 실패 없음"으로 오해되므로 값을 내지 않는다.
+    reconnect_success: 'NOT_AVAILABLE', reconnect_note: 'SDK 미수집 (v3.1)'
   };
 }
 
@@ -118,7 +120,7 @@ async function boundaryCounts(db, scope, ids, platforms) {
   if (!ids.length) return new Map();
   const { results } = await db.prepare(`SELECT boundary_id, SUM(pre) pre, SUM(retained5) retained5, SUM(joined5) joined5, SUM(truncated) truncated FROM report_boundary
     WHERE ${SCOPE} AND boundary_id IN (SELECT value FROM json_each(?3)) AND platform IN (SELECT value FROM json_each(?4)) GROUP BY boundary_id`)
-    .bind(JSON.stringify(scope.sources), JSON.stringify(scope.channels), JSON.stringify(ids), JSON.stringify(platforms)).all();
+    .bind(JSON.stringify(scope.pairs), JSON.stringify(scope.channels), JSON.stringify(ids), JSON.stringify(platforms)).all();
   return new Map((results || []).map((r) => [r.boundary_id, r]));
 }
 const sameSlotId = (id, date) => id.replace(/:\d{4}-\d{2}-\d{2}T/, `:${date}T`);
@@ -196,8 +198,8 @@ export async function runDiagnostics(db, scope, period, asOf) {
   if (included.length) {
     const weeks = [0, 1, 2, 3].map((w) => [period.to - (w + 1) * 7 * DAY, period.to - w * 7 * DAY]);
     const { results } = await db.prepare(`SELECT s.starts_at, SUM(b.pre) pre, SUM(b.retained5) retained5, SUM(b.joined5) joined5 FROM report_boundary b JOIN schedule s ON s.boundary_id = b.boundary_id AND s.channel = b.channel
-      WHERE b.source_id IN (SELECT value FROM json_each(?1)) AND b.channel IN (SELECT value FROM json_each(?2)) AND b.platform IN (SELECT value FROM json_each(?3)) AND s.starts_at >= ?4 AND s.starts_at < ?5 GROUP BY s.boundary_id`)
-      .bind(JSON.stringify(scope.sources), JSON.stringify(scope.channels), JSON.stringify(included), weeks[3][0], period.to).all();
+      WHERE (b.source_id || '|' || b.channel) IN (SELECT value FROM json_each(?1)) AND b.channel IN (SELECT value FROM json_each(?2)) AND b.platform IN (SELECT value FROM json_each(?3)) AND s.starts_at >= ?4 AND s.starts_at < ?5 GROUP BY s.boundary_id`)
+      .bind(JSON.stringify(scope.pairs), JSON.stringify(scope.channels), JSON.stringify(included), weeks[3][0], period.to).all();
     const slot = new Map();
     for (const r of results || []) {
       const t = kstHHMM(r.starts_at); const w = weeks.findIndex(([f, to]) => r.starts_at >= f && r.starts_at < to);
@@ -228,8 +230,8 @@ export async function runDiagnostics(db, scope, period, asOf) {
 
 async function unclassified(db, scope, from, to) {
   const { results } = await db.prepare(`SELECT ${DAYKEY} AS d, SUM(r.played_ms) played, SUM(CASE WHEN EXISTS (SELECT 1 FROM schedule s WHERE s.channel = r.channel AND r.bucket >= s.starts_at AND r.bucket < s.ends_at) THEN 0 ELSE r.played_ms END) unc
-    FROM report_15m r WHERE r.source_id IN (SELECT value FROM json_each(?1)) AND r.channel IN (SELECT value FROM json_each(?2)) AND r.bucket >= ?3 AND r.bucket < ?4 GROUP BY d`)
-    .bind(JSON.stringify(scope.sources), JSON.stringify(scope.channels), from, to).all();
+    FROM report_15m r WHERE (r.source_id || '|' || r.channel) IN (SELECT value FROM json_each(?1)) AND r.channel IN (SELECT value FROM json_each(?2)) AND r.bucket >= ?3 AND r.bucket < ?4 GROUP BY d`)
+    .bind(JSON.stringify(scope.pairs), JSON.stringify(scope.channels), from, to).all();
   const total = (results || []).reduce((a, r) => a + r.played, 0); const unc = (results || []).reduce((a, r) => a + r.unc, 0);
   const top = (results || []).filter((r) => r.unc > 0).sort((a, b) => b.unc - a.unc)[0];
   return { share: total ? unc / total : 0, hours: unc / 3.6e6, total: total / 3.6e6, top: top ? `${kstDate(top.d * DAY - KST)}(${DOW_KO[dow(kstDate(top.d * DAY - KST))]})` : null };
@@ -250,12 +252,17 @@ export async function buildInsight(name, { db, scope, cfg, role, q, asOf, tenant
   if (!period) return { status: 400, body: { error: 'bad_period' } };
   const reg = await delayRegister(db, scope); const delays = delayInfo(reg, asOf);
   const state = await db.prepare("SELECT watermark_minute, last_run_at FROM merge_state WHERE name = 'rollup'").first();
+  const health = await db.prepare("SELECT ok, checked_at, expected, healthy, detail FROM merge_health WHERE name = 'rollup'").first();
   const meta = {
     demo: cfg.demo, banner: cfg.demo ? 'DEMO / 가상 데이터 — 실제 방송사·청취 데이터 아님' : null,
     tenant: tenantLabel, channels: scope.channels,
     period: period.label, definitions_version: DEFINITIONS_VERSION, schema_version: '3.1',
     coverage: '관측·동의된 디지털 플레이어 범위(고유 인원·전국 지표 아님)',
-    quality: { watermark: state ? new Date(state.watermark_minute * 1000).toISOString() : null, merged_at: state ? new Date(state.last_run_at).toISOString() : null },
+    quality: {
+      watermark: state ? new Date(state.watermark_minute * 1000).toISOString() : null, merged_at: state ? new Date(state.last_run_at).toISOString() : null,
+      // 마지막 merge 점검이 실패했으면 리포트는 그 전 완전한 상태 그대로이며, 화면에 경고를 띄운다
+      merge_health: health ? { ok: !!health.ok, checked_at: new Date(health.checked_at).toISOString(), shards: `${health.healthy}/${health.expected}`, detail: health.detail } : null
+    },
     delay: Object.values(delays).map((d) => `${d.platform} ${d.effective}${d.expired ? '(만료)' : ''}`).join(' · ') || '레지스터 없음',
     generated_for: asOf
   };
@@ -279,7 +286,8 @@ export async function buildInsight(name, { db, scope, cfg, role, q, asOf, tenant
         avg_concurrent: +((cur.played_ms || 0) / 1000 / (7 * DAY)).toFixed(1),
         start_success: r4(ratio(all.starts, all.attempts)), attempts: all.attempts || 0,
         buffering_ratio: r4(ratio(all.buffering_ms, all.played_ms + all.buffering_ms)),
-        data_status: age > 2 * 3600 ? '경고' : dRules ? '주의' : '정상', data_status_reason: age > 2 * 3600 ? 'watermark 지연' : dRules ? `데이터 진단 ${dRules}건` : ''
+        data_status: (health && !health.ok) || age > 2 * 3600 ? '경고' : dRules ? '주의' : '정상',
+        data_status_reason: health && !health.ok ? `merge 중단(shard ${health.healthy}/${health.expected}): 마지막 완전한 집계 표시 중` : age > 2 * 3600 ? 'watermark 지연' : dRules ? `데이터 진단 ${dRules}건` : ''
       },
       curve: { date: lastDay, points: curve.map((r) => ({ t: kstHHMM(r.bucket), v: +(r.played_ms / 900_000).toFixed(1), prev: prevCurve.has(r.bucket) ? +(prevCurve.get(r.bucket) / 900_000).toFixed(1) : null })) },
       boundaries: (await boundariesOn(db, scope, lastDay)).map((s) => ({ time: kstHHMM(s.starts_at), title: s.title })),
@@ -334,7 +342,9 @@ export async function buildInsight(name, { db, scope, cfg, role, q, asOf, tenant
       data = { events: evs.map((e) => ({ change_id: e.change_id, title: e.title, date: kstDate(e.at) })), event: { ...ev, date: kstDate(ev.at) }, window: { before: `${kstDate(preF)} ~ ${kstDate(ev.at - DAY)}`, after: `${kstDate(ev.at)} ~ ${kstDate(postT - DAY)}` }, method: { bootstrap: '일 단위 재표본, 1,000회, 시드 고정', seed }, ...out, warnings, confounders: (conf || []).map((c) => ({ date: kstDate(c.at), note: c.note })), title: '변경 전후 차이', card_meta: { layer: 'C1', path: 'L3' } };
     }
   } else if (name === 'quality') {
-    const { results: ing } = await db.prepare('SELECT outcome, SUM(n) n FROM ingest_stats WHERE minute >= ?1 AND minute < ?2 GROUP BY outcome ORDER BY outcome').bind(period.from, period.to).all();
+    // 고객은 자기 source의 수신 통계만 본다. 어느 source인지 알 수 없는 거절('_unattributed')은 관리자에게만 보인다.
+    const ingSources = role === 'admin' ? [...scope.sources, '_unattributed'] : scope.sources;
+    const { results: ing } = await db.prepare('SELECT outcome, SUM(n) n FROM ingest_stats WHERE minute >= ?1 AND minute < ?2 AND source_id IN (SELECT value FROM json_each(?3)) GROUP BY outcome ORDER BY outcome').bind(period.from, period.to, JSON.stringify(ingSources)).all();
     const get = (k) => (ing || []).filter((r) => r.outcome === k).reduce((a, r) => a + r.n, 0);
     const accepted = get('accepted');
     const cur = (await rows15(db, scope, last7, period.to, null))[0] || {};

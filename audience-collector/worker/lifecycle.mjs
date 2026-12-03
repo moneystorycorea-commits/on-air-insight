@@ -27,3 +27,21 @@ export async function purgeAll(db, now, tables = Object.keys(RETENTION)) {
   }
   return out;
 }
+
+// 채널 단위 파기(계약 종료·권리 철회·삭제 요청). 채널 열이 있는 모든 테이블에서 지운다. 영수증에는 채널이 없고 24시간 뒤 지워진다.
+// 파기 대상 목록은 D1 밖 설정(AUDIENCE_PURGED_CHANNELS)에 두므로, D1을 Time Travel로 되돌려도 다음 정기 작업이 다시 지운다.
+export const CHANNEL_TABLES = ['minute_rollup', 'boundary_rollup', 'report_minute', 'report_15m', 'report_boundary', 'connection_15m', 'schedule', 'delay_register', 'change_events', 'confounders', 'reconciliation', 'path_compare'];
+export async function purgeChannels(db, channels) {
+  const out = {};
+  if (!channels.length) return out;
+  for (const t of CHANNEL_TABLES) {
+    try {
+      const r = await db.prepare(`DELETE FROM ${t} WHERE channel IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(channels)).run();
+      out[t] = r.meta ? r.meta.changes : null;
+    } catch (e) {
+      if (!/no such table/i.test(String(e.message))) throw e;
+      out[t] = 'n/a';
+    }
+  }
+  return out;
+}

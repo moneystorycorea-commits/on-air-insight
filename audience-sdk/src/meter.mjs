@@ -213,8 +213,10 @@ export function createMeter({ wallNow, monoNow, gate = () => true, getBoundaries
         session.lastMedia = mediaSec;
         if (!session.started) {
           session.started = true;
-          countAt(mono, 'starts');
-          row(minuteOf(bucketTime(mono)), session.channel).fs_hist[fsBucket(mono - session.attemptMono)] += 1;
+          // 시작은 그 시도가 일어난 분에 센다: 기간 경계(자정·보고 기간 끝)에서 시도와 시작이 갈라져
+          // 시작 성공률이 100%를 넘거나 기간마다 어긋나는 것을 막는다(시도 1건 ↔ 시작 최대 1건, 같은 버킷).
+          countAt(session.attemptMono, 'starts');
+          row(minuteOf(bucketTime(session.attemptMono)), session.channel).fs_hist[fsBucket(mono - session.attemptMono)] += 1;
           const st = startTimes.get(session.channel) || [];
           st.push(bucketTime(mono));
           while (st.length && st[0] < bucketTime(mono) - INTERVAL_KEEP_MS) st.shift();
