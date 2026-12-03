@@ -40,8 +40,23 @@
 
 ## 의도적으로 하지 않은 것 (후속)
 
-- 기존 앱(`js/app.js`)·Android(`RadioPlaybackService`)에 SDK 연결 — 법무·사업주 승인 후 별도 PR. Android는 Media3 `isPlaying`/position 어댑터를 네이티브에서 구현하고 WebView 이중 기록을 막아야 함.
+- 고객 앱(웹·Android)에 SDK 연결 — 법무·사업주·고객 승인 후. Android는 Media3 `isPlaying`/position 어댑터를 네이티브에서 구현하고 WebView 이중 기록을 막아야 함.
 - Cloudflare Access RS256/JWKS 검증, Rate Limiting 바인딩, 원격 D1/Queue 생성.
 - 채널 전환 집계, 공식 광고 로그 결합, 1분 Live 화면(NOT_AVAILABLE 유지).
-- P5 §8의 별도 저장소·계정 분리: 현재는 fm-radio 저장소의 배포 제외 디렉터리. 분리 시점은 사업주 결정.
+- P5 §8의 별도 Cloudflare 계정: 저장소는 분리 완료(2026-12-03, 이 저장소). 계정·리소스 생성은 승인 대상.
 - 기기 내 지속 큐(IndexedDB) — 승인 전 금지.
+
+## G1 최종 안정화 (2026-12-03)
+
+| 항목 | 구현 | 테스트 |
+|---|---|---|
+| DEMO·포털 AND | `handleReport`: `DEMO_MODE`와 `AUDIENCE_PARTNER_PORTAL_ENABLED`가 모두 true일 때만 | `stabilization.test.mjs` |
+| 품질 통계 격리 | `ingest_stats`에 `source_id`. 고객은 자기 source만, 귀속 불명은 `_unattributed`(관리자 전용) | 같음 |
+| (source, channel) 조합 범위 | `tenantScope`가 허용 조합 목록을 만들고 모든 리포트 SQL이 조합으로 거른다 | 같음 |
+| shard 점검·부분 집계 방지 | `checkShards`: 설정된 shard가 모두 응답해야 merge. 아니면 건너뛰고 `merge_health`에 기록, 화면 경고 | 같음 |
+| 시작 성공률 기간 경계 | SDK가 시작을 시도한 분에 기록(시도 1 ↔ 시작 최대 1, 같은 버킷) | `concurrency.test.mjs` |
+| 전송·철회·재동의 경합 | 전송 루프 직렬화, 철회 epoch로 늦게 온 결과 무시, final flush가 진행 중 루프 뒤를 기다림 | 같음 |
+| 수신 시점 권리·경계 시간 | 측정 시각과 수신 시각 모두 권리 유효. 경계는 τ+5분 뒤에만 확정, late window 밖 거부 | `stabilization.test.mjs` |
+| 키 회전·shard 수 변경 | `AUDIENCE_RECEIPT_KEY_PREV`, `AUDIENCE_SHARDS_PREV`로 이전 조합의 영수증을 먼저 조회 | 같음 |
+| 재연결 지표 | SDK 미수집 → `NOT_AVAILABLE`(0 표시 금지), 합성 시나리오에서도 만들지 않음 | 같음 |
+| 계약 종료 파기 | `AUDIENCE_PURGED_CHANNELS`(D1 밖 설정) → 매 회차 `purgeChannels`. 복원 뒤에도 다시 지움 | 같음 |

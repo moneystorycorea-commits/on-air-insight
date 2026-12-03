@@ -23,10 +23,29 @@ export const BOUNDARY_SQL = upsertInc('boundary_rollup', BOUNDARY_KEYS, BOUNDARY
 
 const isConstraintError = (e) => /UNIQUE|PRIMARY KEY|constraint/i.test(String(e && (e.message || e)));
 
-export async function ingestBatch(db, body, { now, receiptKey }) {
+// 이전 영수증 찾기: 키 회전(이전 키) 또는 shard 수 변경(이전 shard) 중에는 새 키·새 shard의 PK만으로는
+// 같은 배치의 재전송을 알아볼 수 없다. 전환 기간(영수증 보관 24시간 이상) 동안 이전 조합을 먼저 조회한다.
+async function priorReceipt(body, canon, combos) {
+  for (const { db, key } of combos) {
+    const rk = await hmacHex(key, body.batch_id);
+    const prev = await db.prepare('SELECT payload_hash FROM batch_receipts WHERE receipt_key = ?1').bind(rk).first();
+    if (prev) return prev.payload_hash === await hmacHex(key, canon) ? { status: 200, outcome: 'duplicate' } : { status: 409, outcome: 'mismatch' };
+  }
+  return null;
+}
+
+export async function ingestBatch(db, body, { now, receiptKey, prevKeys = [], prevDbs = [] }) {
   if (!receiptKey || receiptKey.length < 32) return { status: 503, outcome: 'receipt_key_missing' };
+  const canon = canonical(body);
+  const combos = [];
+  for (const key of prevKeys.filter((k) => k && k.length >= 32 && k !== receiptKey)) combos.push({ db, key });
+  for (const pdb of prevDbs.filter((x) => x && x !== db)) for (const key of [receiptKey, ...prevKeys.filter((k) => k && k.length >= 32 && k !== receiptKey)]) combos.push({ db: pdb, key });
+  if (combos.length) {
+    const hit = await priorReceipt(body, canon, combos);
+    if (hit) return hit;
+  }
   const rk = await hmacHex(receiptKey, body.batch_id);
-  const hash = await hmacHex(receiptKey, canonical(body));
+  const hash = await hmacHex(receiptKey, canon);
   const client = body.client || 'unknown';
   const stmts = [
     db.prepare('INSERT INTO batch_receipts (receipt_key, source_id, payload_hash, received_min) VALUES (?1, ?2, ?3, ?4)')
@@ -51,9 +70,12 @@ export async function ingestBatch(db, body, { now, receiptKey }) {
   }
 }
 
-export async function countOutcome(db, outcome, now) {
+// 수신 결과 카운터. source_id별로 나눠 고객이 자기 source 통계만 보게 한다.
+// source를 확인할 수 없는 요청(파싱 실패·미등록 source)은 '_unattributed'로만 센다(관리자 화면 전용, 임의 문자열 저장 안 함).
+export const UNATTRIBUTED = '_unattributed';
+export async function countOutcome(db, outcome, now, sourceId = UNATTRIBUTED) {
   try {
-    await db.prepare('INSERT INTO ingest_stats (minute, outcome, n) VALUES (?1, ?2, 1) ON CONFLICT (minute, outcome) DO UPDATE SET n = n + 1')
-      .bind(Math.floor(now / 60_000) * 60, outcome).run();
+    await db.prepare('INSERT INTO ingest_stats (minute, source_id, outcome, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT (minute, source_id, outcome) DO UPDATE SET n = n + 1')
+      .bind(Math.floor(now / 60_000) * 60, sourceId, outcome).run();
   } catch (e) { /* 운영 카운터 실패는 응답에 영향 없음 */ }
 }

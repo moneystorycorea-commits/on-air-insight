@@ -30,8 +30,8 @@ Cloudflare D1 Time Travel은 유료 플랜에서 30일간 어느 시점으로든
 
 1. 15분 크론: merge → `purgeAll()`이 테이블별로 `DELETE … WHERE 기준열 <= cutoff`. 멱등이다.
 2. **복원 뒤 재파기**: Time Travel로 과거 시점을 복원하면 이미 지운 행이 돌아온다. 복원 작업 절차의 마지막 단계로 `purgeAll()`을 즉시 한 번 실행한다. 테스트는 “지운 행을 다시 넣고 재실행 → 파기 직후 상태와 동일”을 확인한다.
-3. 영수증 키 회전: `AUDIENCE_RECEIPT_KEY`를 바꾸고 이전 키를 폐기하면, 백업에 남은 `receipt_key`는 어떤 batch_id와도 다시 대조할 수 없다(crypto-shredding). 회전 시 24시간 동안은 중복 판정이 새 키로만 되므로, 회전은 지연 허용 창(23시간)이 지난 뒤 이전 키를 지우는 순서로 한다. 이전 키 병행 조회(`AUDIENCE_RECEIPT_KEY_PREV`)는 후속 과제다.
-4. 고객 요청에 의한 채널 데이터 삭제: 채널 단위 `DELETE`(report_* · schedule · delay_register) 후 30일 Time Travel 잔존을 서면으로 알린다. 계약 종료 후 집계 사용(`post_term_aggregate_use`)이 ALLOWED가 아니면 같은 절차를 따른다.
+3. 영수증 키 회전: `AUDIENCE_RECEIPT_KEY`를 바꾸고 이전 키를 폐기하면, 백업에 남은 `receipt_key`는 어떤 batch_id와도 다시 대조할 수 없다(crypto-shredding). 회전 시 24시간 동안은 중복 판정이 새 키로만 되므로, 회전은 지연 허용 창(23시간)이 지난 뒤 이전 키를 지우는 순서로 한다. 이전 키 병행 조회(`AUDIENCE_RECEIPT_KEY_PREV`)를 구현했다: 전환 기간에는 이전 키 영수증도 먼저 찾아 duplicate/mismatch를 판정한다. shard 수를 바꿀 때도 `AUDIENCE_SHARDS_PREV`로 같은 방식을 쓴다.
+4. 계약 종료·고객 요청에 의한 채널 데이터 삭제: 채널을 `AUDIENCE_PURGED_CHANNELS`에 넣으면 정기 작업이 채널 열이 있는 모든 테이블(`lifecycle.mjs` `CHANNEL_TABLES`)에서 지우고, 수집·리포트도 닫힌다. 이 목록은 D1 밖 설정이라 Time Travel 복원 뒤에도 다음 회차가 다시 지운다(테스트 있음). 30일 Time Travel 잔존은 서면으로 알린다. 계약 종료 후 집계 사용(`post_term_aggregate_use`)이 ALLOWED가 아니면 같은 절차를 따른다.
 
 ## 4. 고지 문구 초안 (법무 검토 전)
 

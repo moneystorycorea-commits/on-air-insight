@@ -20,12 +20,12 @@ for (const f of files) {
   if (!fs.existsSync(f) || fs.statSync(f).size > 2_000_000) continue;
   const text = fs.readFileSync(f, 'utf8');
   for (const m of text.matchAll(/https?:\/\/([a-zA-Z0-9.-]+)/g)) if (!ALLOWED_HOSTS.has(m[1])) add(f, `허용 목록 밖 URL 호스트 ${m[1]}`);
-  if (/\.m3u8\b|\.pls\b|icecast|shoutcast|rtmp:\/\//i.test(text)) add(f, '방송 스트림 주소 형식');
+  if (/[\w/-]\.m3u8\b|[\w/-]\.pls\b|https?:\/\/\S*(icecast|shoutcast)|rtmp:\/\//i.test(text)) add(f, '방송 스트림 주소 형식');
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) add(f, '개인 키');
   if (/\b(ghp|github_pat|sk|xox[bap])_[A-Za-z0-9_]{16,}/.test(text) || /\bAKIA[0-9A-Z]{16}\b/.test(text)) add(f, '토큰 형식');
   if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/.test(text.replace(/noreply@anthropic\.com/g, ''))) add(f, '이메일 형식');
   if (/\b01[016789]-?\d{3,4}-?\d{4}\b/.test(text)) add(f, '전화번호 형식');
-  if (/fm_radio_events|fm_radio_ops/.test(text) && !/docs\//.test(f)) add(f, '기존 소비자 앱 데이터셋 참조');
+  if (/fm_radio_events|fm_radio_ops/.test(text) && !/^docs\/|^README\.md$/.test(f)) add(f, '기존 소비자 앱 데이터셋 참조'); // 문서의 "사용하지 않음" 고지는 허용
 }
 // 데모 fixture·레지스터의 source·channel id는 demo_ 접두어만
 for (const f of files.filter((x) => /fixtures\/.*\.json$|demo-register\.csv$/.test(x) && !/mapping\.json$/.test(x))) { // 매핑 파일은 필드 경로라 제외

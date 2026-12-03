@@ -11,7 +11,7 @@ export const ORIGIN = 'http://localhost:8790';
 export function makeEnv(over = {}) {
   const shards = Number(over.AUDIENCE_SHARDS || 1);
   const env = {
-    DEMO_MODE: 'true', AUDIENCE_COLLECTION_ENABLED: 'true', AUDIENCE_PARTNER_PORTAL_ENABLED: 'false',
+    DEMO_MODE: 'true', AUDIENCE_COLLECTION_ENABLED: 'true', AUDIENCE_PARTNER_PORTAL_ENABLED: 'true',
     AUDIENCE_SHARDS: String(shards), AUDIENCE_JWT_SECRET: SECRET, AUDIENCE_JWT_ISS: 'demo-issuer', AUDIENCE_JWT_AUD: 'audience-demo',
     AUDIENCE_MIN_CELL_STARTS: '5',
     AUDIENCE_SOURCES: JSON.stringify({

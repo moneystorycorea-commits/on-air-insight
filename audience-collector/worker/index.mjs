@@ -3,10 +3,10 @@
 //   GET  /api/v3/reports/{name}      On-Air Insight 고정 리포트(JWT 필요, insight.mjs)
 //   scheduled                        영수증 정리 + 15분 merge
 // 모든 스위치 기본 OFF. DEMO_MODE가 아니면 수집·리포트 모두 거부한다.
-import { readConfig, shardIndex, shardDb, reportDb } from './config.mjs';
+import { readConfig, shardIndex, shardDb, reportDb, shardSpan } from './config.mjs';
 import { validateBatch, MAX_BODY_BYTES, LATE_WINDOW_MS, hmacHex, timingSafeEqualHex } from './validate.mjs';
-import { ingestBatch, countOutcome } from './ingest.mjs';
-import { purgeAll } from './lifecycle.mjs';
+import { ingestBatch, countOutcome, UNATTRIBUTED } from './ingest.mjs';
+import { purgeAll, purgeChannels } from './lifecycle.mjs';
 import { mergeWindow } from './merge.mjs';
 import { buildInsight, kstDate } from './insight.mjs';
 import { verifyJwt } from './auth.mjs';
@@ -34,28 +34,37 @@ export async function handleCollect(request, env, now = Date.now()) {
   if (text === null) { await countOutcome(reportDbh, 'too_large', now); return json(413, { error: 'too_large' }); }
   let body;
   try { body = JSON.parse(text); } catch (e) { await countOutcome(reportDbh, 'bad_json', now); return json(400, { error: 'bad_json' }); }
+  // 등록된 source일 때만 그 source로 센다(고객별 품질 통계 격리). 그 밖은 관리자 전용 '_unattributed'
+  const sid = body && typeof body === 'object' && typeof body.source_id === 'string' && Object.prototype.hasOwnProperty.call(cfg.sources, body.source_id) ? body.source_id : UNATTRIBUTED;
   const v = validateBatch(body, { cfg, now });
-  if (!v.ok) { await countOutcome(reportDbh, `rejected:${v.reason}`, now); return json(v.status, { error: v.reason }); }
+  if (!v.ok) { await countOutcome(reportDbh, `rejected:${v.reason}`, now, sid); return json(v.status, { error: v.reason }); }
   const origin = request.headers.get('Origin');
   // Origin은 필요조건일 뿐 인증이 아니다. 서버 연동 source는 HMAC 서명을 요구한다.
-  if (v.source.origins && v.source.origins.length && origin && !v.source.origins.includes(origin)) { await countOutcome(reportDbh, 'rejected:origin', now); return json(403, { error: 'origin' }); }
+  if (v.source.origins && v.source.origins.length && origin && !v.source.origins.includes(origin)) { await countOutcome(reportDbh, 'rejected:origin', now, sid); return json(403, { error: 'origin' }); }
   if (v.source.hmac_secret_env) {
     const secret = env[v.source.hmac_secret_env];
     const sig = request.headers.get('X-Audience-Signature') || '';
-    if (!secret || !timingSafeEqualHex(await hmacHex(secret, text), sig)) { await countOutcome(reportDbh, 'rejected:signature', now); return json(401, { error: 'signature' }); }
+    if (!secret || !timingSafeEqualHex(await hmacHex(secret, text), sig)) { await countOutcome(reportDbh, 'rejected:signature', now, sid); return json(401, { error: 'signature' }); }
   } else if (!origin) {
-    await countOutcome(reportDbh, 'rejected:origin', now); return json(403, { error: 'origin' });
+    await countOutcome(reportDbh, 'rejected:origin', now, sid); return json(403, { error: 'origin' });
   }
   const db = shardDb(env, shardIndex(body.source_id, body.batch_id, cfg.shards));
   if (!db) return json(503, { error: 'shard_unavailable' });
-  const r = await ingestBatch(db, body, { now, receiptKey: env.AUDIENCE_RECEIPT_KEY || '' });
-  await countOutcome(reportDbh, r.outcome, now);
+  const prevDbs = [];
+  if (cfg.prevShards) {
+    const p = shardDb(env, shardIndex(body.source_id, body.batch_id, cfg.prevShards));
+    if (!p) return json(503, { error: 'shard_unavailable' }); // 전환 중 이전 shard를 못 보면 중복을 놓칠 수 있으므로 받지 않는다
+    prevDbs.push(p);
+  }
+  const r = await ingestBatch(db, body, { now, receiptKey: cfg.receiptKeys[0] || '', prevKeys: cfg.receiptKeys.slice(1), prevDbs });
+  await countOutcome(reportDbh, r.outcome, now, sid);
   return json(r.status, { status: r.outcome }, corsFor(origin, v.source));
 }
 
 export async function handleReport(request, env, nowSec = Math.floor(Date.now() / 1000)) {
   const cfg = readConfig(env);
-  if (!cfg.demo && !cfg.portal) return json(503, { error: 'portal_disabled' });
+  // 합성 데이터 단계: DEMO_MODE와 포털 스위치가 둘 다 켜져야 한다(어느 하나만으로는 열리지 않음)
+  if (!(cfg.demo && cfg.portal)) return json(503, { error: 'portal_disabled' });
   if (!cfg.tenants || !cfg.sources) return json(503, { error: 'config' });
   const auth = request.headers.get('Authorization') || '';
   const claims = await verifyJwt(auth.startsWith('Bearer ') ? auth.slice(7) : '', cfg.jwt, nowSec);
@@ -69,27 +78,62 @@ export async function handleReport(request, env, nowSec = Math.floor(Date.now() 
   return json(r.status, r.body);
 }
 
-// 토큰의 tenant 범위만 연다. 채널은 (1) tenant에 속하고 (2) 권리 레지스터에서 dashboard가 ALLOWED이며 (3) 즉시 차단 목록에 없어야 한다.
+// 토큰의 tenant 범위만 연다. 범위의 단위는 (source, channel) 조합이다: tenant에 속한 source가 그 channel에 대해
+// 권리 레지스터상 dashboard ALLOWED여야 하고, 즉시 차단·파기 목록에 없어야 한다. 다른 source의 같은 channel 데이터는 열리지 않는다.
 // 테넌트 간 합산 범위는 만들지 않는다(관리자도 토큰을 바꿔 한 테넌트씩 본다).
 export function tenantScope(cfg, claims, requested) {
   const tenant = (cfg.tenants || {})[claims.tenant];
   if (!tenant) return null;
-  const sources = (tenant.sources || []).filter((s) => cfg.sources[s]);
-  const allowed = (tenant.channels || []).filter((ch) => !cfg.blocked.has(ch) && sources.some((s) => ((cfg.sources[s].channels || {})[ch] || {}).dashboard === true));
-  const channels = requested ? (allowed.includes(requested) ? [requested] : []) : allowed;
-  return channels.length ? { sources, channels } : null;
+  const pairs = [];
+  for (const s of tenant.sources || []) {
+    const src = cfg.sources[s];
+    if (!src) continue;
+    for (const ch of tenant.channels || []) {
+      if (requested && ch !== requested) continue;
+      if (cfg.blocked.has(ch) || cfg.purged.has(ch)) continue;
+      if (((src.channels || {})[ch] || {}).dashboard === true) pairs.push(`${s}|${ch}`);
+    }
+  }
+  if (!pairs.length) return null;
+  return { pairs, sources: [...new Set(pairs.map((p) => p.split('|')[0]))], channels: [...new Set(pairs.map((p) => p.split('|')[1]))] };
+}
+
+// shard 점검: 설정된 shard가 모두 바인딩되어 있고 응답해야 merge한다. 하나라도 빠지면 이번 회차는 건너뛰고
+// 리포트는 마지막 완전한 merge 상태를 유지한다(부분 집계를 공개하지 않음). 결과는 merge_health에 남긴다.
+export async function checkShards(env, cfg) {
+  const n = shardSpan(cfg);
+  const out = [];
+  for (let i = 0; i < n; i += 1) {
+    const db = shardDb(env, i);
+    if (!db) { out.push({ i, ok: false, why: 'missing' }); continue; }
+    try { await db.prepare('SELECT COUNT(*) n FROM minute_rollup WHERE minute < 0').first(); out.push({ i, ok: true, db }); } catch (e) { out.push({ i, ok: false, why: 'error' }); }
+  }
+  return { expected: n, healthy: out.filter((x) => x.ok).length, shards: out.filter((x) => x.ok).map((x) => x.db), failed: out.filter((x) => !x.ok).map((x) => `${x.i}:${x.why}`) };
 }
 
 export async function runScheduled(env, now = Date.now()) {
   const cfg = readConfig(env);
-  const shards = Array.from({ length: cfg.shards }, (_, i) => shardDb(env, i)).filter(Boolean);
-  // 1) late window 전체를 다시 합산(절대값 upsert라 재실행 안전) 2) 보관 기간이 지난 행 파기
-  const to = Math.ceil(now / 1000 / 900) * 900;
-  const from = Math.floor((now - LATE_WINDOW_MS) / 1000 / 900) * 900;
-  const merged = await mergeWindow({ shards, report: reportDb(env), from, to, now, lateWindowSec: LATE_WINDOW_MS / 1000 });
+  const report = reportDb(env);
+  const health = await checkShards(env, cfg);
+  const ok = health.healthy === health.expected;
+  let merged = { skipped: true };
+  let detail = ok ? '' : `shard ${health.failed.join(',')}`;
+  if (ok) {
+    // late window 전체를 다시 합산(절대값 upsert라 재실행 안전)
+    const to = Math.ceil(now / 1000 / 900) * 900;
+    const from = Math.floor((now - LATE_WINDOW_MS) / 1000 / 900) * 900;
+    try { merged = await mergeWindow({ shards: health.shards, report, from, to, now, lateWindowSec: LATE_WINDOW_MS / 1000 }); } catch (e) { detail = 'merge_error'; merged = { skipped: true }; }
+  }
+  await report.prepare(`INSERT INTO merge_health (name, ok, checked_at, expected, healthy, detail) VALUES ('rollup', ?1, ?2, ?3, ?4, ?5)
+    ON CONFLICT (name) DO UPDATE SET ok = excluded.ok, checked_at = excluded.checked_at, expected = excluded.expected, healthy = excluded.healthy, detail = excluded.detail`)
+    .bind(ok && !merged.skipped ? 1 : 0, now, health.expected, health.healthy, detail).run();
+  // 보관 기간 파기 + 파기 대상 채널 재파기(복원 뒤에도 매 회차 다시 지움)
   const purged = [];
-  for (const db of new Set([...shards, reportDb(env)])) purged.push(await purgeAll(db, now));
-  return { ...merged, purged };
+  for (const db of new Set([...health.shards, report])) {
+    purged.push(await purgeAll(db, now));
+    if (cfg.purged.size) purged.push(await purgeChannels(db, [...cfg.purged]));
+  }
+  return { ...merged, health: { ok: ok && !merged.skipped, expected: health.expected, healthy: health.healthy, detail }, purged };
 }
 
 export default {

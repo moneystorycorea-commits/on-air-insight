@@ -20,7 +20,7 @@ const mf = new Miniflare({
   compatibilityDate: '2025-09-01',
   d1Databases: ['AUDIENCE_DB_0'],
   bindings: {
-    DEMO_MODE: 'true', AUDIENCE_COLLECTION_ENABLED: 'true', AUDIENCE_RECEIPT_KEY: 'receipt-key-receipt-key-receipt-key-0001', AUDIENCE_SHARDS: '1',
+    DEMO_MODE: 'true', AUDIENCE_PARTNER_PORTAL_ENABLED: 'true', AUDIENCE_COLLECTION_ENABLED: 'true', AUDIENCE_RECEIPT_KEY: 'receipt-key-receipt-key-receipt-key-0001', AUDIENCE_SHARDS: '1',
     AUDIENCE_JWT_SECRET: 'local-verify-secret-local-verify-secret', AUDIENCE_JWT_ISS: 'demo-issuer', AUDIENCE_JWT_AUD: 'audience-demo',
     AUDIENCE_TENANTS: JSON.stringify({ demo_admin: { sources: ['demo_partner'], channels: ['demo_a', 'demo_b'] } }),
     AUDIENCE_SOURCES: JSON.stringify({ demo_partner: { platforms: ['pwa'], origins: [ORIGIN], channels: { demo_a: { collection: true, dashboard: true, rights_until: '2099-01-01' }, demo_b: { collection: true, dashboard: true, rights_until: '2099-01-01' } } } })

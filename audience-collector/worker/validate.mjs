@@ -25,8 +25,10 @@ const sameKeys = (o, keys, optional = []) => !!o && typeof o === 'object' && !Ar
   && keys.every((k) => has(o, k)) && Object.keys(o).every((k) => keys.includes(k) || optional.includes(k));
 const bit = (x) => x === 0 || x === 1;
 
-function channelRights(src, channel, atMs, platform, blocked) {
+function channelRights(src, channel, atMs, platform, cfg) {
+  const { blocked, purged } = cfg;
   if (!isDemoId(channel)) return 'demo_only';
+  if (purged && purged.has(channel)) return 'channel_purged';
   // 09 §5.2 ③ 채널 단위 즉시 차단(권리자 항의·철회): 레지스터 재생성·배포를 기다리지 않고 환경 변수 하나로 끊는다
   if (blocked && blocked.has(channel)) return 'channel_blocked';
   const ch = (src.channels || {})[channel];
@@ -38,6 +40,16 @@ function channelRights(src, channel, atMs, platform, blocked) {
   if (!Number.isFinite(until) || atMs >= until) return 'rights_expired';
   return null;
 }
+// 측정 시각과 수신 시각 둘 다에서 권리가 유효해야 한다: 만료 뒤에 늦게 도착한 과거 데이터도 받지 않는다.
+const rightsAt = (src, channel, atMs, now, platform, cfg) => channelRights(src, channel, atMs, platform, cfg) || channelRights(src, channel, now, platform, cfg);
+
+// boundary_id = `${channel}:${YYYY-MM-DDTHH:MM}` (편성표 KST 시각). 판정 창(τ+5분)이 지나야 확정되고, late window 밖은 거부.
+export function boundaryTime(id) {
+  const m = /^[a-z0-9_]{1,40}:(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})$/.exec(id);
+  if (!m) return NaN;
+  return Date.parse(`${m[1]}:00+09:00`);
+}
+export const BOUNDARY_CHECK_MS = 300_000;
 
 export function validateBatch(body, { cfg, now }) {
   const fail = (reason, status = 400) => ({ ok: false, status, reason });
@@ -60,7 +72,12 @@ export function validateBatch(body, { cfg, now }) {
     if (b.retained5 > b.pre || b.pre + b.joined5 + b.truncated !== 1) return fail('bad_boundary_value');
     if (seenB.has(b.boundary_id)) return fail('dup_boundary');
     seenB.add(b.boundary_id);
-    const why = channelRights(src, b.channel, now, body.platform, cfg.blocked);
+    const tau = boundaryTime(b.boundary_id);
+    if (!Number.isFinite(tau)) return fail('bad_boundary_id');
+    if (tau < now - LATE_WINDOW_MS) return fail('stale', 422);
+    // 확정 결과(pre·joined5)는 판정 시각 τ+5분 뒤에만, 판정 전 종료(truncated)는 τ 뒤에만 올 수 있다
+    if (tau + (b.truncated ? 0 : BOUNDARY_CHECK_MS) > now + FUTURE_SKEW_MS) return fail('future', 422);
+    const why = rightsAt(src, b.channel, tau, now, body.platform, cfg);
     if (why) return fail(why, 403);
   }
   const seen = new Set();
@@ -74,7 +91,7 @@ export function validateBatch(body, { cfg, now }) {
     const ms = r.minute * 1000;
     if (ms < now - LATE_WINDOW_MS) return fail('stale', 422);
     if (ms > now + FUTURE_SKEW_MS) return fail('future', 422);
-    const why = channelRights(src, r.channel, ms, body.platform, cfg.blocked);
+    const why = rightsAt(src, r.channel, ms, now, body.platform, cfg);
     if (why) return fail(why, 403);
     if (r.played_ms > MAX_MINUTE_MS || r.buffering_ms > MAX_MINUTE_MS) return fail('over_minute');
     if (r.muted_ms > r.played_ms) return fail('muted_gt_played');

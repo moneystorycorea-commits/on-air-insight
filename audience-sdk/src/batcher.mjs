@@ -43,24 +43,32 @@ export function buildBatches(rows, { sourceId, platform, uuid = defaultUuid, bou
 export function createBatcher({ meter, transport, sourceId, platform, client, isEnabled = () => true, uuid = defaultUuid, setTimer = setInterval, clearTimer = clearInterval }) {
   const queue = []; // { payload, tries }
   let timer = null;
-  let sending = false;
-  const stats = { sent: 0, failed: 0, dropped: 0 };
+  let running = null; // 진행 중인 전송 루프(Promise). 동시에 하나만 돈다.
+  let epoch = 0; // revoke()마다 증가: 철회 전에 시작된 전송 결과가 철회 뒤 큐를 건드리지 못하게 한다
+  const stats = { sent: 0, failed: 0, dropped: 0, discarded_after_revoke: 0 };
 
-  async function pump() {
-    if (sending) return;
-    sending = true;
-    try {
-      while (queue.length) {
-        if (!isEnabled()) { stats.dropped += queue.length; queue.length = 0; break; }
-        const item = queue[0];
-        let ok = false;
-        try { ok = await transport(item.payload); } catch (e) { ok = false; }
-        if (ok) { queue.shift(); stats.sent += 1; continue; }
-        item.tries += 1;
-        if (item.tries > MAX_RETRIES) { queue.shift(); stats.failed += 1; continue; }
-        break; // 다음 주기에 같은 batch_id로 재시도
-      }
-    } finally { sending = false; }
+  async function loop() {
+    while (queue.length) {
+      if (!isEnabled()) { stats.dropped += queue.length; queue.length = 0; break; }
+      const item = queue[0];
+      const myEpoch = epoch;
+      let ok = false;
+      try { ok = await transport(item.payload); } catch (e) { ok = false; }
+      if (myEpoch !== epoch) { stats.discarded_after_revoke += 1; continue; } // 철회됨: 결과 무시, 재시도 없음
+      const idx = queue.indexOf(item);
+      if (idx === -1) continue; // 큐 상한으로 이미 밀려난 항목
+      if (ok) { queue.splice(idx, 1); stats.sent += 1; continue; }
+      item.tries += 1;
+      if (item.tries > MAX_RETRIES) { queue.splice(idx, 1); stats.failed += 1; continue; }
+      break; // 다음 주기에 같은 batch_id로 재시도
+    }
+  }
+  // 이미 전송 중이면 그 루프가 끝난 뒤 한 번 더 돌려, 나중에 들어온 배치(final flush 포함)도 기다릴 수 있게 한다.
+  function pump() {
+    const next = (running || Promise.resolve()).then(() => loop());
+    const mine = next.finally(() => { if (running === mine) running = null; });
+    running = mine;
+    return mine;
   }
 
   function enqueue(rows) {
@@ -77,7 +85,7 @@ export function createBatcher({ meter, transport, sourceId, platform, client, is
     start() { if (!timer) timer = setTimer(() => { enqueue(meter.drain()); pump(); }, FLUSH_MS); },
     stopTimer() { if (timer) { clearTimer(timer); timer = null; } },
     flush({ final = false } = {}) { enqueue(meter.drain({ final })); return pump(); },
-    revoke() { meter.revoke(); stats.dropped += queue.length; queue.length = 0; },
+    revoke() { meter.revoke(); epoch += 1; stats.dropped += queue.length; queue.length = 0; },
     queued: () => queue.map((q) => q.payload),
     stats: () => ({ ...stats })
   };
