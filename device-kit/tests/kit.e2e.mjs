@@ -37,7 +37,8 @@ test('키트: 재생·단계·오프라인·요약', async () => {
     await page.click('#end');
     await page.waitForFunction(() => document.querySelector('#out').value.length > 0);
     const s = JSON.parse(await page.inputValue('#out'));
-    assert.equal(s.kit, 'oai-device-kit/1');
+    assert.equal(s.kit, 'oai-device-kit/2');
+    assert.equal(s.in_app_webview, false);
     assert.equal(s.finished, true);
     assert.deepEqual(s.segments.map((x) => x.id), ['base', 'lock']);
     assert.ok(s.total.media_s >= 2, `media_s ${s.total.media_s}`);

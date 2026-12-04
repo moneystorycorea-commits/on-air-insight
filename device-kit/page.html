@@ -52,6 +52,7 @@ textarea{width:100%;height:180px;font:13px/1.4 ui-monospace,Menlo,monospace;bord
 <div class="wrap">
 <h1>기기 측정 키트</h1>
 <p class="sub">합성 테스트음만 재생합니다. 실제 방송, 위치, 연락처 같은 개인정보는 다루지 않으며 결과는 이 화면 안에만 남습니다.</p>
+<div id="wv" class="flag" hidden>Claude 앱 안에서 열렸습니다. 앱 안에서는 다른 앱으로 넘어가면 페이지가 멈춰 측정이 되지 않습니다. 이 페이지 주소를 복사해 Chrome(아이폰은 Safari) 주소창에 붙여 넣고, claude.ai에 로그인한 뒤 다시 열어 주세요.</div>
 <div id="prev" class="flag" hidden></div>
 <div class="box">
   <div class="top">
@@ -76,6 +77,7 @@ textarea{width:100%;height:180px;font:13px/1.4 ui-monospace,Menlo,monospace;bord
 <h2>단계</h2>
 <p class="note">단계마다 "시작"을 누른 뒤 안내대로 하고, 끝나면 다음 단계 "시작"을 누르세요. 재생은 계속 켜 둡니다.</p>
 <div class="box"><ol id="steps"></ol></div>
+<button id="again" hidden style="width:100%;margin-bottom:8px">멈춘 재생 다시 시작</button>
 <button id="end" disabled style="width:100%">측정 끝</button>
 
 <h2>결과</h2>
@@ -111,6 +113,8 @@ const total = { media_s: 0, hidden_ms: 0, max_tick_ms: 0 };
 const sdk = { ok: 0, fail: 0, rows: 0, played_ms: 0 };
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const ua = navigator.userAgent;
+const inApp = /; wv\)|ClaudeAndroid|Claude\/\d/.test(ua);
+if (inApp) $('wv').hidden = false;
 const family = /SamsungBrowser/.test(ua) ? 'samsung' : /CriOS|Chrome\//.test(ua) && !/Edg\//.test(ua) ? 'chrome' : /Safari\//.test(ua) ? 'safari' : /Firefox\//.test(ua) ? 'firefox' : 'other';
 if (/iPhone|iPad/.test(ua)) $('dev').value = 'iphone-safari'; else if (/Android/.test(ua)) $('dev').value = 'android-chrome'; else $('dev').value = 'pc-chrome';
 
@@ -201,7 +205,7 @@ function summary() {
   const dur = running || ended ? ((ended || Date.now()) - startAt) / 1000 : 0;
   const st = meter.stats(), bs = batcher.stats();
   return {
-    kit: 'oai-device-kit/1', device: $('dev').value, client: family, ua,
+    kit: 'oai-device-kit/2', device: $('dev').value, client: family, in_app_webview: inApp, ua,
     started: new Date(startAt || T0).toISOString(), finished: !!ended,
     total: { dur_s: Math.round(dur), media_s: Math.round(total.media_s), ratio: dur ? +(total.media_s / dur).toFixed(3) : 0, hidden_s: Math.round(total.hidden_ms / 1000), max_tick_gap_s: Math.round(total.max_tick_ms / 1000) },
     sdk: { played_s: Math.round(sdk.played_ms / 1000), vs_media: total.media_s ? +(sdk.played_ms / 1000 / total.media_s).toFixed(3) : null, dropped_s: Math.round(st.dropped_ms / 1000), clock_adjust: st.clock_adjust, rows: sdk.rows, sends_ok: sdk.ok, sends_fail: sdk.fail, batches_failed: bs.failed, batches_dropped: bs.dropped, queued: batcher.queued().length, transport: 'simulated (navigator.onLine)' },
@@ -221,7 +225,8 @@ function paint() {
   const st = $('state');
   const playing = !a.paused;
   st.className = 'state' + (playing ? '' : ' warn');
-  st.textContent = ended ? '측정이 끝났습니다. 아래 요약을 복사해 보내 주세요.' : playing ? (navigator.onLine ? '재생 중' : '재생 중 · 네트워크 끊김') : '재생이 멈췄습니다. 멈춘 그대로 다음 단계를 진행하세요.';
+  $('again').hidden = !running || playing;
+  st.textContent = ended ? '측정이 끝났습니다. 아래 요약을 복사해 보내 주세요.' : playing ? (navigator.onLine ? '재생 중' : '재생 중 · 네트워크 끊김') : '재생이 멈췄습니다. 지금 단계가 끝나면 아래 "멈춘 재생 다시 시작"을 누르고 다음 단계로 가세요.';
   document.querySelectorAll('li.step').forEach((li) => {
     const s = segs.find((x) => x.id === li.dataset.id);
     li.classList.toggle('now', !!cur && cur.id === li.dataset.id);
@@ -249,6 +254,11 @@ $('start').addEventListener('click', async () => {
   readBattery('start'); batcher.start(); ev('start');
   $('end').disabled = false; $('start').textContent = '재생 중';
   beginStep('base');
+});
+$('again').addEventListener('click', async () => {
+  ev('resume_tap');
+  try { await a.play(); } catch (e) { ev('play_refused', String(e && e.name)); }
+  sampleMedia(); paint();
 });
 $('end').addEventListener('click', async () => {
   if (!running) return;
