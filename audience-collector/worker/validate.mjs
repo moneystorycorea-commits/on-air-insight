@@ -4,6 +4,9 @@ import { isDemoId } from './config.mjs';
 export const MAX_BODY_BYTES = 16 * 1024;
 export const MAX_ROWS = 32;
 export const LATE_WINDOW_MS = 23 * 3600_000;   // 영수증 보관 24h(lifecycle.mjs)보다 짧아야 한다(재전송 중복 방지 불변식)
+// merge 창을 지난 merge 시각 기준으로 넓힐 때 거슬러 가는 최대 폭(index.mjs runScheduled). late window와 합쳐
+// shard 분 집계 보관(48시간, lifecycle.mjs)보다 짧아야 한다. Worker 모듈(index.mjs)은 핸들러 외 export를 둘 수 없어 여기 둔다.
+export const MERGE_CATCHUP_MS = 24 * 3600_000;
 export const FUTURE_SKEW_MS = 120_000;
 export const MAX_MINUTE_MS = 60_000;
 export const MINUTE_SUM_TOLERANCE_MS = 500;

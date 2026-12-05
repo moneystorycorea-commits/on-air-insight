@@ -4,7 +4,7 @@
 //   scheduled                        영수증 정리 + 15분 merge
 // 모든 스위치 기본 OFF. DEMO_MODE가 아니면 수집·리포트 모두 거부한다.
 import { readConfig, shardIndex, shardDb, reportDb, shardSpan } from './config.mjs';
-import { validateBatch, MAX_BODY_BYTES, LATE_WINDOW_MS, hmacHex, timingSafeEqualHex } from './validate.mjs';
+import { validateBatch, MAX_BODY_BYTES, LATE_WINDOW_MS, MERGE_CATCHUP_MS, hmacHex, timingSafeEqualHex } from './validate.mjs';
 import { ingestBatch, countOutcome, UNATTRIBUTED } from './ingest.mjs';
 import { purgeAll, purgeChannels } from './lifecycle.mjs';
 import { mergeWindow } from './merge.mjs';
@@ -119,9 +119,14 @@ export async function runScheduled(env, now = Date.now()) {
   let merged = { skipped: true };
   let detail = ok ? '' : `shard ${health.failed.join(',')}`;
   if (ok) {
-    // late window 전체를 다시 합산(절대값 upsert라 재실행 안전)
+    // late window 전체를 다시 합산(절대값 upsert라 재실행 안전).
+    // 창 시작은 "지난 merge 시각 − late window"다. 지난 merge 뒤에 수락된 행의 분은 모두 그 시각 이후이므로,
+    // cron이 늦거나 건너뛰어도 수락된 행이 창 밖으로 밀려 리포트에서 빠지지 않는다(OAI-004 E-3a).
+    // merge 기록이 없거나 너무 오래됐으면 MERGE_CATCHUP_MS까지만 거슬러 간다(분 집계 보관 48시간 안).
     const to = Math.ceil(now / 1000 / 900) * 900;
-    const from = Math.floor((now - LATE_WINDOW_MS) / 1000 / 900) * 900;
+    const st = await report.prepare("SELECT last_run_at FROM merge_state WHERE name = 'rollup'").first();
+    const since = Math.max(now - MERGE_CATCHUP_MS, st ? Math.min(now, st.last_run_at) : now - MERGE_CATCHUP_MS);
+    const from = Math.floor((since - LATE_WINDOW_MS) / 1000 / 900) * 900;
     try { merged = await mergeWindow({ shards: health.shards, report, from, to, now, lateWindowSec: LATE_WINDOW_MS / 1000 }); } catch (e) { detail = 'merge_error'; merged = { skipped: true }; }
   }
   await report.prepare(`INSERT INTO merge_health (name, ok, checked_at, expected, healthy, detail) VALUES ('rollup', ?1, ?2, ?3, ?4, ?5)
