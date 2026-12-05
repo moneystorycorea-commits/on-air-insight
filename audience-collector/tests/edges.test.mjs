@@ -3,7 +3,8 @@
 // 집계 카운터 비교는 정수 일치(허용 오차 0). 합성 데이터와 demo_ id만 쓴다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleCollect, runScheduled } from '../worker/index.mjs';
+import { handleCollect, runScheduled, MERGE_CATCHUP_MS } from '../worker/index.mjs';
+import { RETENTION } from '../worker/lifecycle.mjs';
 import { kstMidnight, parsePeriod } from '../worker/insight.mjs';
 import { LATE_WINDOW_MS } from '../worker/validate.mjs';
 import { makeEnv, row, batch, post } from './helpers.mjs';
@@ -62,6 +63,18 @@ test('E-3a late window 끝자락에서 수락된 행도 다음 merge에서 리�
   assert.equal(ledger, 30_000);
   assert.equal(await total(env.AUDIENCE_DB_0, 'report_minute', 'minute', ...ALL), ledger, '수락된 행이 리포트 1분 집계에 없다');
   assert.equal(await total(env.AUDIENCE_DB_0, 'report_15m', 'bucket', ...ALL), ledger, '수락된 행이 리포트 15분 집계에 없다');
+});
+
+test('E-3c cron이 2시간 밀려도 그 사이 끝자락으로 수락된 행이 빠지지 않고, 창 폭은 분 집계 보관 안에 있다', async () => {
+  const env = makeEnv();
+  await runScheduled(env, T0);
+  for (const k of [1, 40, 100]) { // 다음 merge 전, 도착 시각마다 late window 끝자락
+    const at = T0 + k * M;
+    assert.equal(await collect(env, batch([row(at - LATE_WINDOW_MS, 'demo_a')]), at), 200);
+  }
+  await runScheduled(env, T0 + 2 * H); // cron 지연·건너뜀
+  assert.equal(await total(env.AUDIENCE_DB_0, 'report_minute', 'minute', ...ALL), 90_000);
+  assert.ok(MERGE_CATCHUP_MS + LATE_WINDOW_MS < RETENTION.minute_rollup.keep * 1000, 'merge 창이 shard 분 집계 보관 기간을 넘으면 안 된다');
 });
 
 test('E-3b 늦은 도착: 다음 merge에서 값이 바뀌고 revision이 정확히 1 오르며, 같은 늦은 배치 재전송은 바꾸지 않는다', async () => {
