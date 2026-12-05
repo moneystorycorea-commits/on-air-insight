@@ -4,7 +4,7 @@
 
 | ID | 작업 | 담당 제안 | 상태 | 의존성 / 승인 |
 |---|---|---|---|---|
-| OAI-001 | 공동 협업 규칙 및 인수인계 구조 | ChatGPT → Claude | REVIEW | 문서 PR 검토 및 사용자 병합 승인 |
+| OAI-001 | 공동 협업 규칙 및 인수인계 구조 | ChatGPT → Claude | APPROVAL_REQUIRED | Claude 검토 PASS(P2 제안 R-1~R-8, [응답](handoffs/2026-12-05_OAI-001_claude.md)). 사용자 병합 승인 |
 | OAI-002 | 실기기 측정 키트·부하·비용 개선 검토 | 기존 PR 작성자 → 독립 리뷰 | REVIEW | 기존 [PR #2](https://github.com/moneystorycorea-commits/on-air-insight/pull/2), 최신 head 재확인 |
 | OAI-003 | 기간 선택·비교·품질 표시 등 관리자 분석 기능의 합성 데이터 기반 확장 설계 | Claude → ChatGPT | PROPOSED | 범위 및 수용 기준 합의 |
 | OAI-004 | 재생 측정 누락·중복·자정 경계·재전송의 합성 테스트 검토 | ChatGPT ↔ Claude | PROPOSED | 기존 측정 SDK 및 테스트와 중복 확인 |

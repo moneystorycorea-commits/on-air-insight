@@ -11,7 +11,9 @@
     "verify:d1": "node scripts/verify-audience-d1-local.mjs",
     "verify:rollups": "node scripts/verify-audience-rollups.mjs --shards 4",
     "check:hygiene": "node scripts/check-repo-hygiene.mjs",
-    "demo": "node scripts/serve-audience-demo.mjs"
+    "demo": "node scripts/serve-audience-demo.mjs",
+    "build:kit": "node device-kit/build.mjs",
+    "test:kit": "node --test --no-warnings device-kit/tests/kit.e2e.mjs"
   },
   "devDependencies": {
     "miniflare": "4.20260730.0",

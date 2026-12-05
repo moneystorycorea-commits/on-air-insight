@@ -1,0 +1,189 @@
+{
+  "measured_at": "2026-12-04T14:39:03.218Z",
+  "env": {
+    "node": "v22.23.5",
+    "miniflare": "4.20260730.0",
+    "cpus": 4
+  },
+  "notes": [
+    "CPU는 로컬 workerd 프로세스 CPU(로컬 SQLite·D1 서비스 포함)라 Cloudflare 과금 CPU보다 크게 나오는 상한값이다.",
+    "지연은 Node→로컬 workerd 왕복 포함. 원격 D1의 네트워크 지연은 포함하지 않는다(원격 측정은 승인 필요).",
+    "merge 비용은 셀 수(채널×플랫폼×클라이언트×분)에 비례하고 DAU와는 거의 무관하다. 측정 테넌트(분당 9셀) 값을 분당 56셀로 환산했다."
+  ],
+  "d1_per_request": {
+    "1": {
+      "written": 5.04,
+      "read": 1.96
+    },
+    "2": {
+      "written": 6.04,
+      "read": 2.96
+    },
+    "3": {
+      "written": 7.05,
+      "read": 3.95
+    },
+    "duplicate": {
+      "written": 1,
+      "read": 2
+    },
+    "per_batch_fixed_written": 4.04,
+    "per_row_written": 1,
+    "per_batch_fixed_read": 0.96,
+    "per_row_read": 1
+  },
+  "storage": {
+    "receipt_bytes": 252,
+    "db_bytes_now": 966656
+  },
+  "merge": {
+    "cron": "*/15 * * * *",
+    "window_minutes": 1380,
+    "cells_per_minute": 9,
+    "window_cells": 12420,
+    "first_run_written": 26518,
+    "minuteRows": 12420,
+    "q15Rows": 837,
+    "rerun_no_change_written": 2,
+    "run_last15_changed_written": 155,
+    "written_per_window_cell_steady": 0.01
+  },
+  "load": [
+    {
+      "dau": 10000,
+      "target_rps": 11.74,
+      "achieved_rps": 11.78,
+      "requests": 235,
+      "errors": 0,
+      "p50_ms": 8.86,
+      "p95_ms": 18.03,
+      "p99_ms": 35.78,
+      "workerd_cpu_ms_per_req": 4.94
+    },
+    {
+      "dau": 30000,
+      "target_rps": 35.22,
+      "achieved_rps": 35.26,
+      "requests": 704,
+      "errors": 0,
+      "p50_ms": 7.05,
+      "p95_ms": 12.15,
+      "p99_ms": 18.34,
+      "workerd_cpu_ms_per_req": 4.01
+    },
+    {
+      "dau": 100000,
+      "target_rps": 117.4,
+      "achieved_rps": 117.42,
+      "requests": 2348,
+      "errors": 0,
+      "p50_ms": 5.4,
+      "p95_ms": 18.6,
+      "p99_ms": 147.27,
+      "workerd_cpu_ms_per_req": 3.54
+    }
+  ],
+  "capacity": {
+    "concurrency": 16,
+    "max_rps": 318.48,
+    "requests": 3193,
+    "errors": 0,
+    "p95_ms": 77.87,
+    "workerd_cpu_ms_per_req": 2.38
+  },
+  "model_compare": {
+    "inputs": {
+      "assumed": {
+        "cpuMs": 5,
+        "wBatch": 4,
+        "wRow": 2,
+        "rBatch": 4,
+        "rRow": 2,
+        "rollupW": 5160960,
+        "receiptKB": 1
+      },
+      "measured": {
+        "cpuMs": 4.94,
+        "wBatch": 4.04,
+        "wRow": 1,
+        "rBatch": 0.96,
+        "rRow": 1,
+        "rollupW": 2777600,
+        "receiptKB": 0.25
+      },
+      "merge_runs_per_month": 2880,
+      "merge_scale": "분당 56셀(14채널×4플랫폼, 모델 B20 기준)"
+    },
+    "rows": [
+      {
+        "dau": 10000,
+        "volume": {
+          "L": 14.49,
+          "B": 7.24,
+          "T": 7.61,
+          "peakRps": 11.74
+        },
+        "assumed": {
+          "usd": 19.65,
+          "d1_writes_m": 63.12,
+          "d1_write_usd": 13.12,
+          "cpu_usd": 0.34,
+          "storage_gb": 6.59
+        },
+        "measured": {
+          "usd": 6.39,
+          "d1_writes_m": 46.54,
+          "d1_write_usd": 0,
+          "cpu_usd": 0.33,
+          "storage_gb": 6.41
+        }
+      },
+      {
+        "dau": 30000,
+        "volume": {
+          "L": 43.47,
+          "B": 21.74,
+          "T": 22.82,
+          "peakRps": 35.22
+        },
+        "assumed": {
+          "usd": 144.26,
+          "d1_writes_m": 179.04,
+          "d1_write_usd": 129.04,
+          "cpu_usd": 1.86,
+          "storage_gb": 7.07
+        },
+        "measured": {
+          "usd": 98.84,
+          "d1_writes_m": 134.06,
+          "d1_write_usd": 84.06,
+          "cpu_usd": 1.83,
+          "storage_gb": 6.53
+        }
+      },
+      {
+        "dau": 100000,
+        "volume": {
+          "L": 144.9,
+          "B": 72.45,
+          "T": 76.07,
+          "peakRps": 117.4
+        },
+        "assumed": {
+          "usd": 585.23,
+          "d1_writes_m": 584.76,
+          "d1_write_usd": 534.76,
+          "cpu_usd": 7.19,
+          "storage_gb": 8.77
+        },
+        "measured": {
+          "usd": 439.4,
+          "d1_writes_m": 440.38,
+          "d1_write_usd": 390.38,
+          "cpu_usd": 7.09,
+          "storage_gb": 6.96
+        }
+      }
+    ]
+  }
+}

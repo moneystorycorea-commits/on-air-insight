@@ -5,13 +5,16 @@ import { MINUTE_FIELDS, BOUNDARY_FIELDS } from './ingest.mjs';
 const MFIELDS = [...MINUTE_FIELDS, 'batches'];
 const BFIELDS = [...BOUNDARY_FIELDS, 'batches'];
 
+// 값이 같은 셀은 건드리지 않는다(DO UPDATE ... WHERE). late window 재합산이 매 회차 창 전체를 다시 쓰면
+// D1 rows_written이 셀 수 × 회차로 커진다(부하 측정 2026-12-04). 값이 바뀐 셀만 revision을 올리고 merged_at을 갱신한다.
 function upsertAbs(table, keys, fields) {
   const cols = [...keys, ...fields, 'merged_at'];
   const ph = cols.map((_, i) => `?${i + 1}`).join(', ');
   const changed = fields.map((f) => `${table}.${f} != excluded.${f}`).join(' OR ');
   return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${ph})
 ON CONFLICT (${keys.join(', ')}) DO UPDATE SET ${fields.map((f) => `${f} = excluded.${f}`).join(', ')},
-  revision = ${table}.revision + (CASE WHEN ${changed} THEN 1 ELSE 0 END), merged_at = excluded.merged_at`;
+  revision = ${table}.revision + 1, merged_at = excluded.merged_at
+WHERE ${changed}`;
 }
 
 function addInto(map, key, base, r, fields) {
