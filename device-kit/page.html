@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기기 측정 키트</title>
+<style>
+/* VOICE: 현장 점검표. 짧고 분명한 지시, 숫자는 크게.
+   IDEA: 약국 라벨처럼 칸이 나뉜 점검 카드. 지금 할 단계가 한눈에.
+   PICTURE: 재생 상태 계기판(유지율 막대)과 단계 목록 자체.
+   COLOUR and TYPE: 흰 바탕, 에메랄드 한 면, 연분홍 경고, 검정 글자. Schibsted Grotesk 대신 시스템 글꼴(오프라인 대비).
+   LAYOUT: 한 열. 위에서 아래로 시작 → 계기판 → 단계 → 결과. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0b0b,#eef7f2);--mut:light-dark(#4a5550,#9db3a8);--em:#00a86b;--em2:light-dark(#e3f6ee,#0b2a1d);--pk:light-dark(#ffd6e0,#4a1d29);--line:light-dark(#d9e2de,#1d3a2d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow-x:clip}
+.wrap{max-width:720px;margin:0 auto;padding:20px max(4vw,16px) 48px}
+h1{font-size:32px;line-height:1.05;margin:4px 0 6px;font-weight:800}
+h2{font-size:20px;margin:28px 0 10px}
+.sub{color:var(--mut);font-size:14px;margin:0 0 16px}
+.box{border:2px solid var(--ink);border-radius:6px;overflow:hidden;margin-bottom:14px}
+.top{background:var(--em);color:#fff;padding:16px}
+.top label{font-size:14px;display:block;margin-bottom:6px}
+select,button{font:inherit;font-size:16px;min-height:44px;border-radius:6px}
+select{width:100%;padding:8px;border:0;color:#0b0b0b;background:#fff}
+button{border:2px solid var(--ink);background:var(--bg);color:var(--ink);padding:8px 14px;cursor:pointer;font-weight:700}
+button:focus-visible,select:focus-visible{outline:3px solid #ffb000;outline-offset:2px}
+button.go{background:#0b0b0b;color:#fff;border-color:#0b0b0b;width:100%;margin-top:12px;font-size:18px}
+button:disabled{opacity:.45;cursor:default}
+.gauge{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid var(--ink)}
+.gauge div{padding:10px 12px;border-right:1px solid var(--line)}.gauge div:last-child{border:0}
+.gauge b{display:block;font-size:clamp(20px,6vw,28px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.gauge small{color:var(--mut);font-size:13px}
+.bar{height:10px;background:var(--em2)}.bar i{display:block;height:100%;background:var(--em);width:0;transition:width .4s}
+.state{padding:10px 12px;font-weight:700;background:var(--em2)}
+.state.warn{background:var(--pk)}
+ol{list-style:none;margin:0;padding:0}
+li.step{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px;border-bottom:1px solid var(--line)}
+li.step:last-child{border:0}
+li.step.now{background:var(--em2)}
+li.step b{display:block}li.step span{color:var(--mut);font-size:14px}
+li.step em{font-style:normal;font-size:13px;color:var(--mut);display:block;font-variant-numeric:tabular-nums}
+.res{padding:12px}
+textarea{width:100%;height:180px;font:13px/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--bg);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.note{font-size:14px;color:var(--mut)}
+.flag{background:var(--pk);padding:10px 12px;border-radius:6px;font-size:14px;margin-bottom:12px}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>기기 측정 키트</h1>
+<p class="sub">합성 테스트음만 재생합니다. 실제 방송, 위치, 연락처 같은 개인정보는 다루지 않으며 결과는 이 화면 안에만 남습니다.</p>
+<div id="wv" class="flag" hidden>Claude 앱 안에서 열렸습니다. 앱 안에서는 다른 앱으로 넘어가면 페이지가 멈춰 측정이 되지 않습니다. 이 페이지 주소를 복사해 Chrome(아이폰은 Safari) 주소창에 붙여 넣고, claude.ai에 로그인한 뒤 다시 열어 주세요.</div>
+<div id="prev" class="flag" hidden></div>
+<div class="box">
+  <div class="top">
+    <label for="dev">이 기기</label>
+    <select id="dev">
+      <option value="android-chrome">안드로이드 · Chrome</option>
+      <option value="iphone-safari">아이폰 · Safari</option>
+      <option value="pc-chrome">PC · Chrome</option>
+      <option value="other">기타</option>
+    </select>
+    <button class="go" id="start">재생 시작</button>
+  </div>
+  <div class="state" id="state">대기 중. 브라우저(Safari·Chrome)에서 열었는지 확인하고 재생 시작을 누르세요.</div>
+  <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+  <div class="gauge">
+    <div><small>재생 유지율</small><b id="g1">–</b></div>
+    <div><small>경과</small><b id="g2">0:00</b></div>
+    <div><small>전송 성공·실패</small><b id="g3">0 · 0</b></div>
+  </div>
+</div>
+
+<h2>단계</h2>
+<p class="note">단계마다 "시작"을 누른 뒤 안내대로 하고, 끝나면 다음 단계 "시작"을 누르세요. 재생은 계속 켜 둡니다.</p>
+<div class="box"><ol id="steps"></ol></div>
+<button id="again" hidden style="width:100%;margin-bottom:8px">멈춘 재생 다시 시작</button>
+<button id="end" disabled style="width:100%">측정 끝</button>
+
+<h2>결과</h2>
+<div class="box res">
+  <p class="note" id="resnote">측정이 끝나면 요약이 여기에 나옵니다. "요약 복사"를 눌러 대화창에 붙여 넣어 주세요.</p>
+  <div class="row"><button id="cpS" disabled>요약 복사</button><button id="cpF" disabled>전체 기록 복사</button></div>
+  <textarea id="out" readonly aria-label="측정 요약"></textarea>
+</div>
+<audio id="a" loop preload="auto"></audio>
+</div>
+<script>
+{
+const SDK = (() => {
+/*__SDK__*/
+return { createMeter, createBatcher, attachHtmlAudio };
+})();
+
+const STEPS = [
+  { id: 'base', label: '기준 재생', hint: '화면을 켠 채 2분 둡니다', min: 2 },
+  { id: 'lock', label: '화면 잠금', hint: '전원 버튼으로 잠그고 5분 뒤 해제합니다 (PC: 잠금 단축키)', min: 5 },
+  { id: 'switch', label: '다른 앱 전환', hint: '홈으로 나가 다른 앱을 3분 쓰고 돌아옵니다 (PC: 다른 탭·창)', min: 3 },
+  { id: 'offline', label: '네트워크 끊김', hint: '비행기 모드(PC: Wi-Fi)를 30초 켰다 끄고 1분 더 둡니다', min: 2 },
+  { id: 'saver', label: '절전 모드', hint: '절전·저전력 모드를 켜고 잠금 5분 뒤 해제, 절전 모드를 끕니다', min: 5 }
+];
+const $ = (id) => document.getElementById(id);
+const a = $('a');
+const T0 = Date.now();
+const LOOP_S = 600, RATE = 8000;
+const log = [];
+const segs = [];
+let cur = null, running = false, ended = false, lastMedia = null, lastTick = Date.now(), hiddenAt = null, battery = {};
+const total = { media_s: 0, hidden_ms: 0, max_tick_ms: 0 };
+const sdk = { ok: 0, fail: 0, rows: 0, played_ms: 0 };
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+const ua = navigator.userAgent;
+const inApp = /; wv\)|ClaudeAndroid|Claude\/\d/.test(ua);
+if (inApp) $('wv').hidden = false;
+const family = /SamsungBrowser/.test(ua) ? 'samsung' : /CriOS|Chrome\//.test(ua) && !/Edg\//.test(ua) ? 'chrome' : /Safari\//.test(ua) ? 'safari' : /Firefox\//.test(ua) ? 'firefox' : 'other';
+if (/iPhone|iPad/.test(ua)) $('dev').value = 'iphone-safari'; else if (/Android/.test(ua)) $('dev').value = 'android-chrome'; else $('dev').value = 'pc-chrome';
+
+function ev(type, extra) {
+  const t = Date.now() - T0;
+  log.push(extra === undefined ? [t, type] : [t, type, extra]);
+  if (log.length > 4000) log.splice(0, 500);
+  if (cur) cur.ev[type] = (cur.ev[type] || 0) + 1;
+}
+function sampleMedia() {
+  if (!running) return;
+  const c = a.currentTime;
+  if (lastMedia !== null) {
+    let d = c - lastMedia;
+    if (d < 0) d += LOOP_S;
+    if (d > 0 && d < LOOP_S) { total.media_s += d; if (cur) cur.media_s += d; }
+  }
+  lastMedia = c;
+}
+function wav() {
+  const n = LOOP_S * RATE, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE, ph = t % 5;
+    let s = 0.05 * Math.sin(2 * Math.PI * 330 * t) * (0.7 + 0.3 * Math.sin(2 * Math.PI * 0.2 * t));
+    if (ph < 0.12) s += 0.12 * Math.sin(2 * Math.PI * 880 * t) * Math.sin(Math.PI * ph / 0.12);
+    v.setInt16(44 + i * 2, Math.round(s * 32767), true);
+  }
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+const meter = SDK.createMeter({ wallNow: () => Date.now(), monoNow: () => performance.now() });
+const transport = async (p) => {
+  await new Promise((r) => setTimeout(r, 30));
+  if (!navigator.onLine) { sdk.fail += 1; ev('send_fail'); return false; }
+  sdk.ok += 1;
+  for (const r of p.rows) { sdk.rows += 1; sdk.played_ms += r.played_ms; }
+  ev('send_ok', p.rows.length);
+  return true;
+};
+// 구형 Safari·비보안 문맥 대비: randomUUID가 없으면 getRandomValues로 v4 UUID를 만든다(여전히 암호학적 난수).
+const uuid = () => {
+  if (crypto.randomUUID) { try { return crypto.randomUUID(); } catch (e) {} }
+  const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+};
+const batcher = SDK.createBatcher({ meter, transport, sourceId: 'demo_device_kit', platform: 'web', client: family, uuid });
+const adapter = SDK.attachHtmlAudio(a, meter, { channelOf: () => 'demo_tone' });
+
+['play', 'playing', 'pause', 'waiting', 'stalled', 'error', 'ended', 'emptied'].forEach((t) => a.addEventListener(t, () => { sampleMedia(); ev('a_' + t); paint(); }));
+a.addEventListener('timeupdate', sampleMedia);
+document.addEventListener('visibilitychange', () => {
+  sampleMedia();
+  if (document.hidden) { hiddenAt = Date.now(); ev('hidden'); }
+  else if (hiddenAt) { const h = Date.now() - hiddenAt; total.hidden_ms += h; if (cur) cur.hidden_ms += h; hiddenAt = null; ev('visible', Math.round(h / 1000)); }
+  paint();
+});
+['pagehide', 'pageshow', 'freeze', 'resume', 'online', 'offline', 'focus', 'blur'].forEach((t) => (t === 'online' || t === 'offline' || t === 'focus' || t === 'blur' ? window : document).addEventListener(t, () => {
+  sampleMedia(); ev(t);
+  if (t === 'pagehide' && running) batcher.flush({ final: true });
+  paint();
+}));
+if ('mediaSession' in navigator) {
+  try { navigator.mediaSession.metadata = new MediaMetadata({ title: '합성 테스트음', artist: 'On-Air Insight 측정 키트' }); } catch (e) {}
+  for (const act of ['play', 'pause']) { try { navigator.mediaSession.setActionHandler(act, () => { ev('ms_' + act); act === 'play' ? a.play().catch(() => {}) : a.pause(); }); } catch (e) {} }
+}
+async function readBattery(k) {
+  try { if (navigator.getBattery) { const b = await navigator.getBattery(); battery[k] = { level: Math.round(b.level * 100), charging: b.charging }; } } catch (e) {}
+}
+setInterval(() => {
+  const now = Date.now(), gap = now - lastTick; lastTick = now;
+  if (gap > total.max_tick_ms) total.max_tick_ms = gap;
+  if (cur && gap > cur.max_tick_ms) cur.max_tick_ms = gap;
+  if (gap > 5000) ev('tick_gap', Math.round(gap / 1000));
+  sampleMedia(); paint();
+}, 1000);
+setInterval(() => { if (running) store.set('oai_kit_last', JSON.stringify(summary())); }, 10000);
+
+function segOut(s) {
+  const end = s.end || Date.now(), dur = (end - s.start) / 1000;
+  const ratio = dur > 0 ? s.media_s / dur : 0;
+  return { id: s.id, dur_s: Math.round(dur), media_s: Math.round(s.media_s), ratio: +ratio.toFixed(3), verdict: ratio >= 0.95 ? '유지' : ratio >= 0.5 ? '일부 끊김' : '중단', hidden_s: Math.round(s.hidden_ms / 1000), max_tick_gap_s: Math.round(s.max_tick_ms / 1000), events: s.ev };
+}
+function summary() {
+  const dur = running || ended ? ((ended || Date.now()) - startAt) / 1000 : 0;
+  const st = meter.stats(), bs = batcher.stats();
+  return {
+    kit: 'oai-device-kit/2', device: $('dev').value, client: family, in_app_webview: inApp, ua,
+    started: new Date(startAt || T0).toISOString(), finished: !!ended,
+    total: { dur_s: Math.round(dur), media_s: Math.round(total.media_s), ratio: dur ? +(total.media_s / dur).toFixed(3) : 0, hidden_s: Math.round(total.hidden_ms / 1000), max_tick_gap_s: Math.round(total.max_tick_ms / 1000) },
+    sdk: { played_s: Math.round(sdk.played_ms / 1000), vs_media: total.media_s ? +(sdk.played_ms / 1000 / total.media_s).toFixed(3) : null, dropped_s: Math.round(st.dropped_ms / 1000), clock_adjust: st.clock_adjust, rows: sdk.rows, sends_ok: sdk.ok, sends_fail: sdk.fail, batches_failed: bs.failed, batches_dropped: bs.dropped, queued: batcher.queued().length, transport: 'simulated (navigator.onLine)' },
+    battery, segments: segs.map(segOut)
+  };
+}
+let startAt = 0;
+function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function paint() {
+  if (!running && !ended) return;
+  const dur = ((ended || Date.now()) - startAt) / 1000;
+  const r = dur > 0 ? Math.min(1, total.media_s / dur) : 0;
+  $('g1').textContent = dur > 3 ? Math.round(r * 100) + '%' : '–';
+  $('bar').style.width = r * 100 + '%';
+  $('g2').textContent = fmt(dur);
+  $('g3').textContent = sdk.ok + ' · ' + sdk.fail;
+  const st = $('state');
+  const playing = !a.paused;
+  st.className = 'state' + (playing ? '' : ' warn');
+  $('again').hidden = !running || playing;
+  st.textContent = ended ? '측정이 끝났습니다. 아래 요약을 복사해 보내 주세요.' : playing ? (navigator.onLine ? '재생 중' : '재생 중 · 네트워크 끊김') : '재생이 멈췄습니다. 지금 단계가 끝나면 아래 "멈춘 재생 다시 시작"을 누르고 다음 단계로 가세요.';
+  document.querySelectorAll('li.step').forEach((li) => {
+    const s = segs.find((x) => x.id === li.dataset.id);
+    li.classList.toggle('now', !!cur && cur.id === li.dataset.id);
+    li.querySelector('em').textContent = s ? fmt(((s.end || Date.now()) - s.start) / 1000) + ' / 권장 ' + li.dataset.min + '분' : '권장 ' + li.dataset.min + '분';
+  });
+}
+$('steps').innerHTML = STEPS.map((s, i) => `<li class="step" data-id="${s.id}" data-min="${s.min}"><div><b>${i + 1}. ${s.label}</b><span>${s.hint}</span><em></em></div><button disabled data-go="${s.id}">시작</button></li>`).join('');
+function beginStep(id) {
+  sampleMedia();
+  const now = Date.now();
+  if (cur) cur.end = now;
+  cur = { id, start: now, end: 0, media_s: 0, hidden_ms: 0, max_tick_ms: 0, ev: {} };
+  segs.push(cur);
+  ev('step', id);
+  document.querySelectorAll('[data-go]').forEach((b) => { b.disabled = b.dataset.go === id; });
+  paint();
+}
+$('steps').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b && running) beginStep(b.dataset.go); });
+$('start').addEventListener('click', async () => {
+  $('start').disabled = true; $('state').textContent = '테스트음 만드는 중…';
+  if (!a.src) a.src = wav();
+  try { adapter.attempt(); meter.interaction(); await a.play(); }
+  catch (e) { ev('play_refused', String(e && e.name)); $('state').textContent = '재생이 막혔습니다. 다시 눌러 주세요.'; $('start').disabled = false; return; }
+  running = true; startAt = Date.now(); lastMedia = a.currentTime; lastTick = Date.now();
+  readBattery('start'); batcher.start(); ev('start');
+  $('end').disabled = false; $('start').textContent = '재생 중';
+  beginStep('base');
+});
+$('again').addEventListener('click', async () => {
+  ev('resume_tap');
+  try { await a.play(); } catch (e) { ev('play_refused', String(e && e.name)); }
+  sampleMedia(); paint();
+});
+$('end').addEventListener('click', async () => {
+  if (!running) return;
+  sampleMedia(); if (cur) cur.end = Date.now();
+  await readBattery('end');
+  try { await batcher.flush({ final: true }); } catch (e) { ev('flush_error', String(e && e.message)); }
+  ended = Date.now(); running = false; cur = null; a.pause(); batcher.stopTimer(); ev('end');
+  document.querySelectorAll('[data-go]').forEach((b) => { b.disabled = true; });
+  $('end').disabled = true;
+  const sm = summary();
+  store.set('oai_kit_last', JSON.stringify(sm));
+  $('out').value = JSON.stringify(sm, null, 1);
+  $('cpS').disabled = $('cpF').disabled = false;
+  paint();
+});
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = '복사했습니다'; }
+  catch (e) { $('out').value = text; $('out').focus(); $('out').select(); btn.textContent = '아래 칸을 길게 눌러 복사하세요'; }
+}
+$('cpS').addEventListener('click', (e) => copy(JSON.stringify(summary()), e.currentTarget));
+$('cpF').addEventListener('click', (e) => copy(JSON.stringify({ summary: summary(), log }), e.currentTarget));
+const prev = store.get('oai_kit_last');
+if (prev) {
+  try {
+    const p = JSON.parse(prev);
+    const box = $('prev');
+    box.hidden = false;
+    box.textContent = p.finished ? '이전 측정 결과가 남아 있습니다. ' : '이전 측정이 끝나기 전에 페이지가 다시 열렸습니다. 백그라운드에서 페이지가 종료된 것으로 보이며, 이것도 측정 결과입니다. ';
+    const b = document.createElement('button'); b.textContent = '이전 결과 복사';
+    b.addEventListener('click', () => copy(prev, b));
+    box.appendChild(b);
+  } catch (e) {}
+}
+window.__kit = { summary, log, beginStep };
+}
+</script>
+</body>
+</html>

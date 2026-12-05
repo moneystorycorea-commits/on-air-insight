@@ -7,3 +7,4 @@ playwright-report/
 .env
 .env.*
 .dev.vars
+device-kit/dist/

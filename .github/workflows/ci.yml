@@ -34,3 +34,5 @@ jobs:
         run: npm run test:e2e
       - name: Collector and report SQL on local workerd D1 (Miniflare, no Cloudflare account)
         run: npm run verify:d1
+      - name: Device measurement kit (build + headless smoke, synthetic tone only)
+        run: npm run test:kit
