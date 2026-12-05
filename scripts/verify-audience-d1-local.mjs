@@ -1,7 +1,7 @@
 // 실제 workerd + 로컬 D1(Miniflare)에서 수집기의 중복 방지·원자성을 확인한다. 네트워크·Cloudflare 계정 불필요.
 //   npm i --no-save miniflare@4 && node scripts/verify-audience-d1-local.mjs
 // 확인 항목: D1 batch 롤백(실패 시 영수증·집계 모두 없음), 같은 배치 10회 동시 재전송 1회 반영, payload mismatch 409,
-//           scheduled merge 후 리포트 API 값 일치, 합성 시나리오를 실제 D1에 싣고 On-Air Insight 진단 7건·전후 비교가 Node 결과와 같은지.
+//           scheduled merge 후 리포트 API 값 일치, OAI-004 경계(E-1 자정·E-3a late 끝자락), 합성 시나리오를 실제 D1에 싣고 On-Air Insight 진단 7건·전후 비교가 Node 결과와 같은지.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,6 +75,29 @@ try {
   const repBody = await rep.json();
   const a = repBody.data && repBody.data.by_platform.find((x) => x.platform === 'pwa');
   check('merge → 리포트 qoe 값 일치', rep.status === 200 && a && a.attempts === 1 && a.buffering_ratio === +(500 / 42500).toFixed(4) && /^DEMO/.test(repBody.meta.banner), `status=${rep.status} ${JSON.stringify(a)}`);
+
+  // 4b) OAI-004 경계(E-1 자정, E-3a late 끝자락)를 실제 D1 merge SQL로 확인. 실제 시계를 쓰므로 원장 행을 직접 넣고
+  //     지난 merge 시각(merge_state.last_run_at)을 2시간 전으로 둔다. 수정 전 코드라면 E-3a 행이 창 밖이라 빠진다.
+  {
+    const { ROLLUP_SQL } = await import(path.join(ROOT, 'audience-collector/worker/ingest.mjs'));
+    const { LATE_WINDOW_MS } = await import(path.join(ROOT, 'audience-collector/worker/validate.mjs'));
+    const now = Date.now(); const lastRun = now - 2 * 3600_000;
+    const put = (minuteSec, played) => db.prepare(ROLLUP_SQL).bind(minuteSec, 'demo_partner', 'pwa', 'unknown', 'demo_b', played, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, now);
+    const edgeMin = Math.floor((lastRun - LATE_WINDOW_MS) / 60_000) * 60 + 60; // 지난 merge 직후 수락될 수 있었던 가장 이른 분
+    const kstToday = new Date(now + 9 * 3600_000).toISOString().slice(0, 10);
+    const mid = Date.parse(`${kstToday}T00:00:00+09:00`) / 1000; // 가장 최근 KST 자정(24시간 이내)
+    await db.batch([put(edgeMin, 7000), ...[-2, -1, 0, 1, 2].map((k) => put(mid + k * 60, 1000 * (k + 3)))]);
+    await db.prepare("UPDATE merge_state SET last_run_at = ?1 WHERE name = 'rollup'").bind(lastRun).run();
+    await worker.scheduled({ cron: '*/15 * * * *' });
+    const edge = await db.prepare("SELECT played_ms FROM report_minute WHERE channel = 'demo_b' AND minute = ?1").bind(edgeMin).first('played_ms');
+    check('E-3a 실제 D1: 지난 merge 직후 late 끝자락 행이 리포트에 반영', edge === 7000, `played=${edge}`);
+    const day = async (table, col, from, to) => db.prepare(`SELECT COALESCE(SUM(played_ms), 0) s FROM ${table} WHERE channel = 'demo_b' AND ${col} >= ?1 AND ${col} < ?2 AND ${col} != ?3`).bind(from, to, edgeMin - edgeMin % 900).first('s');
+    const prevM = await db.prepare("SELECT COALESCE(SUM(played_ms), 0) s FROM report_minute WHERE channel = 'demo_b' AND minute >= ?1 AND minute < ?2 AND minute != ?3").bind(mid - 86400, mid, edgeMin).first('s');
+    const prev15 = await day('report_15m', 'bucket', mid - 86400, mid);
+    const curM = await db.prepare("SELECT COALESCE(SUM(played_ms), 0) s FROM report_minute WHERE channel = 'demo_b' AND minute >= ?1 AND minute < ?2").bind(mid, mid + 86400).first('s');
+    const cur15 = await day('report_15m', 'bucket', mid, mid + 86400);
+    check('E-1 실제 D1: KST 자정 00:00 분은 다음 날짜, 1분 합계 = 15분 합계', prevM === 3000 && prev15 === 3000 && curM === 12000 && cur15 === 12000, `prev=${prevM}/${prev15} cur=${curM}/${cur15}`);
+  }
 } catch (e) {
   check('실행', false, e.stack || String(e));
 } finally {

@@ -4,7 +4,7 @@
 //   scheduled                        영수증 정리 + 15분 merge
 // 모든 스위치 기본 OFF. DEMO_MODE가 아니면 수집·리포트 모두 거부한다.
 import { readConfig, shardIndex, shardDb, reportDb, shardSpan } from './config.mjs';
-import { validateBatch, MAX_BODY_BYTES, LATE_WINDOW_MS, hmacHex, timingSafeEqualHex } from './validate.mjs';
+import { validateBatch, MAX_BODY_BYTES, LATE_WINDOW_MS, MERGE_CATCHUP_MS, hmacHex, timingSafeEqualHex } from './validate.mjs';
 import { ingestBatch, countOutcome, UNATTRIBUTED } from './ingest.mjs';
 import { purgeAll, purgeChannels } from './lifecycle.mjs';
 import { mergeWindow } from './merge.mjs';
@@ -110,10 +110,6 @@ export async function checkShards(env, cfg) {
   }
   return { expected: n, healthy: out.filter((x) => x.ok).length, shards: out.filter((x) => x.ok).map((x) => x.db), failed: out.filter((x) => !x.ok).map((x) => `${x.i}:${x.why}`) };
 }
-
-// merge 창을 지난 merge 시각 기준으로 넓힐 때 거슬러 가는 최대 폭. late window(23시간)와 합쳐 47시간으로,
-// shard 분 집계 보관(48시간, lifecycle.mjs)보다 짧아야 한다.
-export const MERGE_CATCHUP_MS = 24 * 3600_000;
 
 export async function runScheduled(env, now = Date.now()) {
   const cfg = readConfig(env);

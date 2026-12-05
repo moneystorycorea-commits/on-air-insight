@@ -3,10 +3,10 @@
 // 집계 카운터 비교는 정수 일치(허용 오차 0). 합성 데이터와 demo_ id만 쓴다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleCollect, runScheduled, MERGE_CATCHUP_MS } from '../worker/index.mjs';
+import { handleCollect, runScheduled } from '../worker/index.mjs';
 import { RETENTION } from '../worker/lifecycle.mjs';
 import { kstMidnight, parsePeriod } from '../worker/insight.mjs';
-import { LATE_WINDOW_MS } from '../worker/validate.mjs';
+import { LATE_WINDOW_MS, MERGE_CATCHUP_MS } from '../worker/validate.mjs';
 import { makeEnv, row, batch, post } from './helpers.mjs';
 
 const M = 60_000; const H = 3600_000; const DAY_S = 86400;

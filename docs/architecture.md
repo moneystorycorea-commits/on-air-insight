@@ -32,6 +32,7 @@
 - **방식**: 영수증 INSERT를 batch 첫 문으로 둔다. 같은 `batch_id` 재수신은 PK 위반 → 전체 롤백 → 집계 증가 0. 그 뒤 해시 비교로 `duplicate`(200) / `mismatch`(409)를 구분한다. 트리거는 쓰지 않는다.
 - **검증**: `scripts/verify-audience-d1-local.mjs`로 실제 workerd + 로컬 D1(Miniflare 4)에서 롤백·동시 10회·mismatch·merge→리포트를 확인(5/5 PASS, 2026-12-03). 원격 D1(Cloudflare 계정)에서는 **미검증**(리소스 생성 승인 필요).
 - **불변식**: late window(23h) < 영수증 TTL(24h). 영수증이 지워진 뒤의 재전송은 시간창 밖이라 stale(422)로 거부되어 이중 집계가 불가능하다(테스트 있음).
+- **merge 창**: 시작 = 지난 merge 시각 − late window(최대 24시간까지 거슬러 감), 끝 = 다음 15분 격자. 지난 merge 뒤에 수락된 행의 분은 모두 창 안이므로 cron이 늦거나 건너뛰어도 원장과 리포트가 어긋나지 않는다. 불변식: 거슬러 가는 폭 + late window(47h) < shard 분 집계 보관(48h) (`edges.test.mjs` E-3a·E-3c)
 - **merge**: shard 분 집계를 읽어 합산 후 절대값 upsert. 재실행해도 같은 값, late 데이터로 값이 바뀌면 `revision`+1. `watermark_minute` 이전은 확정본.
 
 ## 저장하지 않는 것
